@@ -13,6 +13,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
+import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -53,6 +54,12 @@ public abstract class ClientPacketListenerMixin {
             shift = At.Shift.AFTER))
     private void telemetric$onSetTime(ClientboundSetTimePacket packet, CallbackInfo ci) {
         ServerInfoAdapter.onTimePacket();
+    }
+
+    /** Pong for our ping request (Performance HUD ping). No thread check in vanilla, so this runs on the network thread. */
+    @Inject(method = "handlePongResponse", at = @At("HEAD"))
+    private void telemetric$onPong(ClientboundPongResponsePacket packet, CallbackInfo ci) {
+        ServerInfoAdapter.onPong(packet.time());
     }
 
     @Inject(method = "handleOpenScreen", cancellable = true, at = @At(value = "INVOKE",

@@ -7,6 +7,7 @@ import dev.telemetric.hud.HudModule;
 import dev.telemetric.hud.TextRun;
 import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
+import dev.telemetric.setting.impl.GroupToggleSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
 import dev.telemetric.ui.animation.Durations;
@@ -38,8 +39,11 @@ public final class DpsLogHud extends HudModule {
             8, 3, 20, 1));
     private final NumberSetting lifetime = add(new NumberSetting("Line Lifetime",
             "Seconds a hit stays in the log before it fades out", 10, 1, 60, 1).withSuffix("s"));
-    private final BooleanSetting tierColors = add(new BooleanSetting("Damage Colors",
-            "Colour hits by size: 50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k", true));
+    private final GroupToggleSetting tierColors = add(new GroupToggleSetting("Damage Colors",
+            "Colour hits by size: 50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k. Right-click for your own colours per tier",
+            true));
+    private final DamageColors damageColors = new DamageColors(tierColors);
+    { damageColors.children().forEach(this::add); }
     private final BooleanSetting hitAnimations = add(new BooleanSetting("Hit Animations",
             "Big hits pop (200+), flash (500+), shake (700+) and pulse (1k+)", true));
     private final BooleanSetting showStripe = add(new BooleanSetting("Color Stripe",
@@ -218,8 +222,8 @@ public final class DpsLogHud extends HudModule {
     private void drawRow(Render2D r, Theme p, Entry e, long now, float y, int w, int rowH, int fh, double pres,
                          boolean alignRight, boolean centered, boolean preview) {
         boolean anim = hitAnimations.get();
-        int tier = tierColors.get() ? e.tier : 0;
-        int tierColor = DamageTiers.color(tier);
+        int tier = damageColors.tier(e.tier);
+        int tierColor = damageColors.color(tier);
         int solid = tierColor == 0 ? stripeColor.get() : tierColor;
         String value = text(e);
         int vw = r.textWidth(value), aw = ageWidth(r);
@@ -267,7 +271,7 @@ public final class DpsLogHud extends HudModule {
             scale += (float) (pop * (e.tier >= DamageTiers.TOP ? 0.6 : e.tier >= DamageTiers.FLASH ? 0.45 : 0.3));
         }
         int hit = hitColor.get();
-        List<TextRun> runs = DamageTiers.runs(value, tier, hit);
+        List<TextRun> runs = damageColors.runs(value, tier, hit);
         r.pushTransform(vx + vw / 2f, y + fh / 2f, scale);
         r.runs(runs, -vw / 2, -fh / 2, hit, true);
         r.popTransform();

@@ -17,9 +17,11 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -66,16 +68,39 @@ public final class ConfigManager {
         }
         loadMeta();
         readJson(layoutFile).ifPresent(layout::fromJson);
+        // before the profile is (re)written: which modules did the saved profiles know?
+        List<String> all = new ArrayList<>();
+        for (Module module : modules.getModules()) all.add(module.getName());
+        SeenModules.init(all, savedModuleNames());
         if (!loadProfile(activeProfile)) {
             Telemetric.LOGGER.info("Profile '{}' not found, creating it", activeProfile);
             saveProfile(activeProfile);
         }
     }
 
+    /** Module names found in every saved profile file (empty on a fresh install). */
+    private Set<String> savedModuleNames() {
+        Set<String> names = new HashSet<>();
+        if (!Files.isDirectory(profilesDir)) return names;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(profilesDir, "*.json")) {
+            for (Path file : files) {
+                readJson(file).ifPresent(json -> {
+                    if (json.has("modules") && json.get("modules").isJsonObject()) {
+                        names.addAll(json.getAsJsonObject("modules").keySet());
+                    }
+                });
+            }
+        } catch (IOException e) {
+            Telemetric.LOGGER.warn("Could not list profiles in {}", profilesDir, e);
+        }
+        return names;
+    }
+
     /** Called when the ClickGUI closes. */
     public void onGuiClosed() {
         saveLayout();
         if (autoSave) saveProfile(activeProfile);
+        SeenModules.save();
     }
 
     /** Called when the client shuts down. */
@@ -83,6 +108,7 @@ public final class ConfigManager {
         saveLayout();
         if (autoSave) saveProfile(activeProfile);
         saveMeta();
+        SeenModules.save();
     }
 
     /**

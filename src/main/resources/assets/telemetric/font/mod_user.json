@@ -3,9 +3,13 @@
     {
       "type": "bitmap",
       "file": "telemetric:font/mod_user.png",
-      "height": 8,
+      "height": 7,
       "ascent": 7,
       "chars": [""]
+    },
+    {
+      "type": "space",
+      "advances": { "": 1 }
     }
   ]
 }

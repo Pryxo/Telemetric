@@ -25,21 +25,32 @@ import java.util.regex.Pattern;
 public final class ModUserBadgeAdapter {
 
     private static final String GLYPH = "";
+    /** 1 px gap glyph (space provider in the same font), narrower than a normal 4 px space. */
+    private static final String GAP = "";
     private static final FontDescription FONT =
             new FontDescription.Resource(Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "mod_user"));
     private static final Style BADGE_STYLE = Style.EMPTY.withFont(FONT).withColor(TextColor.fromRgb(0xFFFFFF))
             .withBold(false).withItalic(false).withObfuscated(false).withUnderlined(false).withStrikethrough(false);
     private static final Component BADGE = Component.literal(GLYPH).withStyle(BADGE_STYLE);
-    /** Badge width in GUI pixels (8 px glyph + 1 px advance). */
-    private static final int BADGE_W = 9;
+    /** Badge width in GUI pixels (7 px glyph + 1 px advance). */
+    private static final int BADGE_W = 8;
+
+    private static volatile boolean chatEnabled = true;
+    private static volatile boolean tabEnabled = true;
     /** Sender of a chat line: the first "Name: " after a space or at the start. */
     private static final Pattern SENDER = Pattern.compile("(?:^| )([A-Za-z0-9_]{3,16}): ");
 
     private ModUserBadgeAdapter() {}
 
+    /** Where the badge is shown (Social → Mod User Badge). */
+    public static void setEnabled(boolean chat, boolean tab) {
+        chatEnabled = chat;
+        tabEnabled = tab;
+    }
+
     /** Chat line with the badge before the sender's name, or the line unchanged. */
     public static Component decorateChat(Component message) {
-        if (message == null || !ModUsers.any()) return message;
+        if (message == null || !chatEnabled || !ModUsers.any()) return message;
         String plain = message.getString();
         if (plain.contains(GLYPH)) return message;
         Matcher m = SENDER.matcher(plain);
@@ -57,8 +68,7 @@ public final class ModUserBadgeAdapter {
             }
             if (at > start) out.append(Component.literal(text.substring(0, at - start)).withStyle(style));
             Style badge = BADGE_STYLE.withClickEvent(style.getClickEvent()).withHoverEvent(style.getHoverEvent());
-            out.append(Component.literal(GLYPH).withStyle(badge));
-            out.append(Component.literal(" ").withStyle(style.withObfuscated(false)));
+            out.append(Component.literal(GLYPH + GAP).withStyle(badge));
             out.append(Component.literal(text.substring(at - start)).withStyle(style));
             done[0] = true;
             return Optional.empty();
@@ -74,7 +84,7 @@ public final class ModUserBadgeAdapter {
     public static boolean tabBadge(GuiGraphicsExtractor g, int width, int x, int y, PlayerInfo info) {
         String profileName = info.getProfile().name();
         if (profileName != null && !profileName.isEmpty()) ModUsers.learn(info.getProfile().id().toString(), profileName);
-        if (!ModUsers.any()) return false;
+        if (!tabEnabled || !ModUsers.any()) return false;
         if (!ModUsers.isUser(profileName) && !ModUsers.isUser(displayName(info))) return false;
         var font = Minecraft.getInstance().font;
         int bx = x + width - BADGE_W;

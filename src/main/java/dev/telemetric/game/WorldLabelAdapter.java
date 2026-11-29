@@ -133,6 +133,8 @@ public final class WorldLabelAdapter {
 
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final float GLYPH_PX = 8f;
+    /** Max y gap (blocks) between a stack's first label and a later one in the same column (see {@link #render}). */
+    private static final double STACK_MAX_BLOCKS = 8;
     /** Icon size in label pixels (two text lines), and its gap to the text. */
     public static final float ICON_PX = 16f, ICON_GAP_PX = 2f;
     private static final Map<String, Identifier> ICON_TEXTURES = new java.util.concurrent.ConcurrentHashMap<>();
@@ -177,8 +179,19 @@ public final class WorldLabelAdapter {
                 continue;
             }
             if (labels == null) continue;
+            int stackStart = 0;
             for (int li = 0; li < labels.size(); li++) {
                 Label l = labels.get(li);
+                // Consecutive labels in one column (same x/z, close in y) form a stack, like the lines of a nameplate:
+                // they're laid out along the camera's up axis from the stack's first label, not along world Y. Otherwise
+                // looking down turns the line gaps into depth, the lines collapse onto each other and a shared panel
+                // (drawn in the first label's billboard space) no longer lines up with its text.
+                Label anchor = labels.get(stackStart);
+                if (li == stackStart || anchor.x() != l.x() || anchor.z() != l.z()
+                        || Math.abs(l.y() - anchor.y()) > STACK_MAX_BLOCKS) {
+                    stackStart = li;
+                    anchor = l;
+                }
                 // a later member of a shared-background group: the group's first label already drew the panel
                 boolean member = l.bgGroup() != 0 && li > 0 && labels.get(li - 1).bgGroup() == l.bgGroup();
                 if (l.height() <= 0) continue;
@@ -186,9 +199,10 @@ public final class WorldLabelAdapter {
                 float unit = (float) (l.height() / GLYPH_PX);
                 int argb = (l.argb() >>> 24) == 0 ? l.argb() | 0xFF000000 : l.argb();
                 pose.pushPose();
-                pose.translate(l.x() - cam.pos.x, l.y() - cam.pos.y, l.z() - cam.pos.z);
+                pose.translate(anchor.x() - cam.pos.x, anchor.y() - cam.pos.y, anchor.z() - cam.pos.z);
                 pose.mulPose(facing);
-                if (l.sideOffset() != 0) pose.translate(l.sideOffset(), 0, 0);
+                double stackDy = l.y() - anchor.y();
+                if (l.sideOffset() != 0 || stackDy != 0) pose.translate(l.sideOffset(), stackDy, 0);
                 pose.scale(unit, -unit, unit);
                 float tx = -font.width(text) * l.align();
                 // a gradient text colour: draw in white and tint every glyph vertex by its x (smooth through letters)

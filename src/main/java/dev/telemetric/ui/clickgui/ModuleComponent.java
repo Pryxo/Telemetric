@@ -2,6 +2,7 @@ package dev.telemetric.ui.clickgui;
 
 import dev.telemetric.Telemetric;
 import dev.telemetric.config.GuiLayout;
+import dev.telemetric.config.SeenModules;
 import dev.telemetric.module.Module;
 import dev.telemetric.setting.Setting;
 import dev.telemetric.ui.animation.Animation;
@@ -45,6 +46,10 @@ public class ModuleComponent extends UIComponent {
     private static final int GEAR_W = 12;
     /** Strength of the Hover Highlight wash at its left edge. */
     private static final double HOVER_WASH = 0.2;
+    /** Peak strength of the pulsing wash on a module the user hasn't seen yet. */
+    private static final double NEW_WASH = 0.18;
+    private static final String NEW_LABEL = "NEW";
+    private static final float NEW_SCALE = 0.75f;
 
     private final Ripple ripple = new Ripple();
 
@@ -60,6 +65,9 @@ public class ModuleComponent extends UIComponent {
     private final Animation enabled;
     private final Animation expand = new Animation(Durations.ACCORDION, Easing.IN_OUT_CUBIC);
     private boolean expanded;
+    /** Not seen before ({@link SeenModules}): NEW badge + pulsing wash until the row is hovered once. */
+    private boolean isNew;
+    private final Animation fresh;
     /** Number of settings matching the ClickGUI search (0 = none or no search). */
     private int searchHits;
 
@@ -80,6 +88,8 @@ public class ModuleComponent extends UIComponent {
         boolean config = false;
         for (Setting<?> s : module.getGuiSettings()) if (s != module.getBind()) config = true;
         this.hasConfig = config;
+        this.isNew = SeenModules.isNew(module.getName());
+        this.fresh = new Animation(Durations.COMPLEX, Easing.OUT_CUBIC, isNew ? 1 : 0);
         rebuildQuick();
         this.expanded = open && hasQuick();
         this.expand.snapTo(this.expanded ? 1 : 0);
@@ -201,6 +211,9 @@ public class ModuleComponent extends UIComponent {
         enabled.animateTo(module.isEnabled() ? 1 : 0);
         expand.animateTo(expanded && hasQuick() ? 1 : 0);
         double h = hover.get(), e = enabled.get(), ex = expand.get();
+        if (isNew && rowHovered) markSeen();
+        fresh.animateTo(isNew ? 1 : 0);
+        double nw = fresh.get();
 
         // row background goes from surface to hover, tinted when enabled
         int bg = ColorUtil.lerp(p.surface(), p.surfaceActive(), e);
@@ -217,6 +230,14 @@ public class ModuleComponent extends UIComponent {
                 int hb = (int) Math.round((Layout.MODULE_HEIGHT - 6) * h);
                 SettingList.neonLine(r, x, y + (Layout.MODULE_HEIGHT - hb) / 2, 1, hb, accentHere, 0.45 * h * (1 - e));
             }
+        }
+        // NEW (never seen): a slow breathing accent wash from the left
+        if (nw > 0.01) {
+            int period = Durations.loop(Durations.AMBIENT_LOOP);
+            double breathe = period <= 0 ? 1
+                    : 0.6 + 0.4 * Math.sin((System.currentTimeMillis() % period) / (double) period * Math.PI * 2);
+            r.gradientH(x, y, (int) Math.round(width * 0.7), Layout.MODULE_HEIGHT,
+                    ColorUtil.fade(accentHere, NEW_WASH * breathe * nw), ColorUtil.withAlpha(accentHere, 0));
         }
         ripple.render(r, x, y, width, Layout.MODULE_HEIGHT, module.isEnabled() ? accentHere : p.text());
 
@@ -237,8 +258,20 @@ public class ModuleComponent extends UIComponent {
         if (e > 0) nameColor = ColorUtil.lerp(nameColor, p.text(), e);
         int nx = x + Layout.PAD + (int) Math.round(h * 2);
         String warning = module.getWarning();
-        int reserve = (showsGear() ? GEAR_W + 2 : 4) + (warning != null ? 13 : 0);
+        int badgeW = nw > 0.01 ? (int) Math.ceil(r.textWidth(NEW_LABEL) * NEW_SCALE) + 4 : 0;
+        int reserve = (showsGear() ? GEAR_W + 2 : 4) + (warning != null ? 13 : 0) + (badgeW > 0 ? badgeW + 3 : 0);
         r.text(r.trim(module.getName(), width - Layout.PAD * 2 - reserve), nx, y + Layout.textY(Layout.MODULE_HEIGHT), nameColor);
+
+        // NEW badge: small accent pill left of the warning icon / gear, fades out once the row was hovered
+        if (badgeW > 0) {
+            int right = warning != null ? (showsGear() ? gearLeft() - 14 : x + width - Layout.PAD - 9)
+                    : showsGear() ? gearLeft() : x + width - Layout.PAD;
+            int bh = 8, bx = right - 3 - badgeW, by = y + (Layout.MODULE_HEIGHT - bh) / 2;
+            r.roundedRect(bx, by, badgeW, bh, 2, ColorUtil.fade(accentHere, nw));
+            r.pushTransform(bx + 2, by + 1.5f, NEW_SCALE);
+            r.text(NEW_LABEL, 0, 0, ColorUtil.fade(Fx.onFill(p, accentHere), nw), Render2D.TextLook.NONE);
+            r.popTransform();
+        }
 
         // Config gear: opens the Settings window (turns a tooth on hover, accent while its window is open / on a search hit)
         boolean gearHot = overGear(mouseX, mouseY);
@@ -314,9 +347,20 @@ public class ModuleComponent extends UIComponent {
         if (hasConfig) ctx.openSettings(module);
     }
 
+    /** Whether the NEW badge is still up (the panel header shows a dot while any of its rows has one). */
+    public boolean isNew() {
+        return isNew;
+    }
+
+    private void markSeen() {
+        isNew = false;
+        SeenModules.markSeen(module.getName());
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!isHovered(mouseX, mouseY)) return false;
+        if (isNew) markSeen();
         if (mouseY < y + Layout.MODULE_HEIGHT) {
             if (overGear(mouseX, mouseY) && (button == MouseButton.LEFT || button == MouseButton.RIGHT)) {
                 openWindow();

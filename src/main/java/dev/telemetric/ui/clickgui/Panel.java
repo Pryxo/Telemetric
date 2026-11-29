@@ -44,6 +44,9 @@ public class Panel extends UIComponent {
     private final Animation scroll = new Animation(Durations.STANDARD, Easing.OUT_CUBIC);
     private final Animation scrollbar = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
     private final Animation dragGlow = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
+    /** Header dot while a module in this panel still has its NEW badge. */
+    private final Animation newDot = new Animation(Durations.COMPLEX, Easing.OUT_CUBIC);
+    private static final int NEW_DOT = 4;
 
     /** Open Style -> Zoom starts at this scale. */
     private static final double ZOOM_FROM = 0.86;
@@ -230,7 +233,17 @@ public class Panel extends UIComponent {
         }
         String count = String.valueOf(shown.size());
         String title = category.getName();
-        int titleRoom = x + width - Layout.PAD - 10 - r.textWidth(count) - 4 - titleX;
+        // a dot before the count while a module in here is still NEW (so collapsed panels point at it too)
+        boolean anyNew = false;
+        for (ModuleComponent m : modules) if (m.isNew()) { anyNew = true; break; }
+        newDot.animateTo(anyNew ? 1 : 0);
+        int dotRoom = newDot.get() > 0.01 ? NEW_DOT + 3 : 0;
+        if (dotRoom > 0) {
+            int dx = x + width - Layout.PAD - 10 - r.textWidth(count) - 3 - NEW_DOT;
+            int dotColor = filled ? titleColor : Fx.flow(ctx.themes(), p, dx, y);
+            r.pill(dx, y + (Layout.HEADER_HEIGHT - NEW_DOT) / 2, NEW_DOT, NEW_DOT, ColorUtil.fade(dotColor, newDot.get()));
+        }
+        int titleRoom = x + width - Layout.PAD - 10 - r.textWidth(count) - 4 - dotRoom - titleX;
         int titleW = r.textWidth(title);
         if (titleW > titleRoom && titleRoom > 0) {
             // long names ("Inventory") shrink to fit narrow panels instead of running into the count

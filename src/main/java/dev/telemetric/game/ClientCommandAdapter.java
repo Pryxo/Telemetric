@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -58,7 +59,8 @@ public final class ClientCommandAdapter {
         void run(String arg, Consumer<String> reply);
     }
 
-    private record ArgCommand(String argName, Supplier<Collection<String>> suggestions, ArgHandler handler) {}
+    /** @param suggestions typed text (lower-case) to full values for the argument */
+    private record ArgCommand(String argName, Function<String, Collection<String>> suggestions, ArgHandler handler) {}
 
     /**
      * Adds {@code /root sub… <argName>}. {@code sub} may contain spaces. Suggestions are asked on every key press (the
@@ -66,6 +68,15 @@ public final class ClientCommandAdapter {
      */
     public static synchronized void ownArg(String root, String sub, String argName,
                                            Supplier<Collection<String>> suggestions, ArgHandler handler) {
+        ownArgTyped(root, sub, argName, typed -> suggestions.get(), handler);
+    }
+
+    /**
+     * Like {@link #ownArg}, but the suggestions see what was typed so far (lower-case), so a multi-word argument can
+     * suggest its next word (return whole values, e.g. {@code "Bob summon"}). Still filtered by the typed prefix.
+     */
+    public static synchronized void ownArgTyped(String root, String sub, String argName,
+                                                Function<String, Collection<String>> suggestions, ArgHandler handler) {
         OWN_ARG.computeIfAbsent(root, k -> new ConcurrentHashMap<>()).put(sub, new ArgCommand(argName, suggestions, handler));
         ensureRegistered();
     }
@@ -116,7 +127,7 @@ public final class ClientCommandAdapter {
             var arg = ClientCommands.argument(c.argName(), StringArgumentType.greedyString())
                     .suggests((ctx, b) -> {
                         String typed = b.getRemaining().toLowerCase(Locale.ROOT);
-                        for (String v : c.suggestions().get()) {
+                        for (String v : c.suggestions().apply(typed)) {
                             if (v.toLowerCase(Locale.ROOT).startsWith(typed)) b.suggest(v);
                         }
                         return b.buildFuture();

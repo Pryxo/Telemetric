@@ -10,6 +10,8 @@ import dev.telemetric.hud.LinesHudModule;
 import dev.telemetric.hud.TextRun;
 import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
+import dev.telemetric.setting.impl.ColorRamp;
+import dev.telemetric.setting.impl.GroupToggleSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
 
@@ -62,8 +64,11 @@ public final class DpsMeterHud extends LinesHudModule {
     private final BooleanSetting showTotal = add(new BooleanSetting("Show Total", "Total damage of the fight", true));
     private final BooleanSetting showHits = add(new BooleanSetting("Show Hits", "Number of hits in the fight", false));
     private final BooleanSetting compact = add(new BooleanSetting("Compact Numbers", "12.3k instead of 12,345", true));
-    private final BooleanSetting tierColors = add(new BooleanSetting("Damage Colors",
-            "Colour Max / Last Hit by size (50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k) like the DPS Log", true));
+    private final GroupToggleSetting tierColors = add(new GroupToggleSetting("Damage Colors",
+            "Colour Peak / Max / Last Hit by size (50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k) like the DPS Log."
+                    + " Right-click for your own colours per tier", true));
+    private final DamageColors damageColors = new DamageColors(tierColors);
+    { damageColors.children().forEach(this::add); }
     private final BooleanSetting hideNumbers = add(new BooleanSetting("Hide Damage Numbers",
             "Remove the floating damage numbers from the world once they're counted (only on your screen)", false));
     private final BooleanSetting useServerColor = addUseServerColor();
@@ -158,8 +163,15 @@ public final class DpsMeterHud extends LinesHudModule {
         return tracker.active(now, timeoutMs());
     }
 
-    /** One DPS stat for the Boss Stage Tracker label: name, value and its damage-tier colour (ARGB, 0 = none). */
-    public record Row(String label, String value, int argb) {}
+    /**
+     * One DPS stat for the Boss Stage Tracker label: name, value and its damage-tier colour ({@code null} = none; a
+     * gradient when the user gave that tier one).
+     */
+    public record Row(String label, String value, ColorRamp color) {
+        public Row(String label, String value) {
+            this(label, value, null);
+        }
+    }
 
     /** Stat names {@link #allStatRows} uses as keys, in HUD order. */
     public static final String DPS = "DPS", PEAK = "Peak DPS", MAX_HIT = "Max Hit", LAST_HIT = "Last Hit", TOTAL = "Total", HITS = "Hits";
@@ -173,17 +185,17 @@ public final class DpsMeterHud extends LinesHudModule {
         long now = now();
         boolean running = tracker.active(now, timeoutMs());
         java.util.Map<String, Row> out = new java.util.LinkedHashMap<>();
-        out.put(DPS, new Row(DPS, fmt(running ? tracker.dps(now, Math.round(dpsWindow.get() * 1000)) : 0), 0));
+        out.put(DPS, new Row(DPS, fmt(running ? tracker.dps(now, Math.round(dpsWindow.get() * 1000)) : 0)));
         out.put(PEAK, hitRow(PEAK, peak));
         out.put(MAX_HIT, hitRow(MAX_HIT, tracker.max()));
         out.put(LAST_HIT, hitRow(LAST_HIT, tracker.last()));
-        out.put(TOTAL, new Row(TOTAL, fmt(tracker.total()), 0));
-        out.put(HITS, new Row(HITS, Integer.toString(tracker.hits()), 0));
+        out.put(TOTAL, new Row(TOTAL, fmt(tracker.total())));
+        out.put(HITS, new Row(HITS, Integer.toString(tracker.hits())));
         return out;
     }
 
     private Row hitRow(String label, double amount) {
-        return new Row(label, fmt(amount), tierColors.get() ? DamageTiers.color(DamageTiers.tier(amount)) : 0);
+        return new Row(label, fmt(amount), damageColors.ramp(damageColors.tier(DamageTiers.tier(amount))));
     }
 
     @Override
@@ -210,9 +222,9 @@ public final class DpsMeterHud extends LinesHudModule {
     /** A hit row, with the value in its damage-tier colour (shiny at 1k+) when Damage Colors is on. */
     private Line hit(String label, double amount) {
         Line plain = new Line(label, fmt(amount));
-        int tier = DamageTiers.tier(amount);
-        if (!tierColors.get() || tier == 0) return plain;
-        return plain.styledRuns(List.of(new TextRun(label, 0, null)), DamageTiers.runs(plain.value(), tier, 0));
+        int tier = damageColors.tier(DamageTiers.tier(amount));
+        if (tier == 0) return plain;
+        return plain.styledRuns(List.of(new TextRun(label, 0, null)), damageColors.runs(plain.value(), tier, 0));
     }
 
     private List<Line> placeholder() {

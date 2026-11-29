@@ -58,6 +58,17 @@ public final class ModUsers {
         return name != null && !name.isEmpty() && onlineNames.contains(name.toLowerCase(Locale.ROOT));
     }
 
+    /** Names (as spelled) of everyone online with the mod whose name is known, sorted. */
+    public static java.util.List<String> onlineNames() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String u : online) {
+            String n = NAMES.get(u);
+            if (n != null) out.add(n);
+        }
+        out.sort(String.CASE_INSENSITIVE_ORDER);
+        return out;
+    }
+
     /** True if anyone's name is known (lets callers skip work while the list is empty). */
     public static boolean any() {
         return !onlineNames.isEmpty();

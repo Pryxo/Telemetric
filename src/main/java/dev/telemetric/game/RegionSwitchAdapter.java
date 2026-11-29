@@ -35,6 +35,14 @@ public final class RegionSwitchAdapter {
         ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
     }
 
+    /** Region name ({@code realms.json}: NA / EU / SG) to API id. */
+    private static final Map<String, String> IDS = Map.of("NA", "ny", "EU", "de", "SG", "sg");
+
+    /** API id (ny / de / sg) of a region name ({@code realms.json}: NA / EU / SG), or null. */
+    public static String idForName(String name) {
+        return name == null ? null : IDS.get(name.toUpperCase(Locale.ROOT));
+    }
+
     /** True if {@code regionId} (API id: ny / de / sg) has a {@code /locations} slot. */
     public static boolean canSwitchTo(String regionId) {
         return regionId != null && SLOTS.containsKey(regionId);

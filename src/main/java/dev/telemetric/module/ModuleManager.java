@@ -35,6 +35,8 @@ import dev.telemetric.module.impl.player.KeybindsModule;
 import dev.telemetric.module.impl.social.CalloutsModule;
 import dev.telemetric.module.impl.social.ChatModule;
 import dev.telemetric.module.impl.social.DiscordRpcModule;
+import dev.telemetric.module.impl.social.PartyModule;
+import dev.telemetric.module.impl.social.ModUserBadgeModule;
 import dev.telemetric.module.impl.social.ServerMessagesModule;
 import dev.telemetric.module.impl.visual.BossBarScaleModule;
 import dev.telemetric.module.impl.visual.TooltipScaleModule;
@@ -126,7 +128,10 @@ public final class ModuleManager {
         register(new ChatModule());
         register(new CalloutsModule());
         register(new ServerMessagesModule());
+        register(new ModUserBadgeModule());
         register(new DiscordRpcModule());
+        PartyModule party = register(new PartyModule());
+        register(party.hud()); // Social → Party HUD (drawn only while Party is on)
 
         // HUD elements (drawn in-game; layout edited through Misc → HUD → Edit HUD). Most sit in Stats;
         // Watermark → World, Character Info → Player, Dungeon Info → Combat,

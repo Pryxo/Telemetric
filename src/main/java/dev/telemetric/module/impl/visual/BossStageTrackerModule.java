@@ -435,7 +435,7 @@ public final class BossStageTrackerModule extends Module {
                 DpsMeterHud.Row r = dps.get(b.getName());
                 if (r == null) continue;
                 DpsLook look = dpsLooks.get(b);
-                ColorRamp color = look.damageColors().get() && r.argb() != 0 ? ColorRamp.solid(r.argb()) : look.color();
+                ColorRamp color = look.damageColors().get() && r.color() != null ? r.color() : look.color();
                 rows.add(new Row(look.style().fill(r.label() + " " + r.value(), r.value()), look.style(), color, b, 0));
             }
         }
@@ -598,12 +598,12 @@ public final class BossStageTrackerModule extends Module {
             Map<String, DpsMeterHud.Row> live = Telemetric.get().modules().get(DpsMeterHud.class).allStatRows();
             if (!live.isEmpty()) return live;
             return Map.of(
-                    DpsMeterHud.DPS, new DpsMeterHud.Row(DpsMeterHud.DPS, "48.2k", 0),
-                    DpsMeterHud.PEAK, new DpsMeterHud.Row(DpsMeterHud.PEAK, "61.5k", 0),
-                    DpsMeterHud.MAX_HIT, new DpsMeterHud.Row(DpsMeterHud.MAX_HIT, "212k", 0),
-                    DpsMeterHud.LAST_HIT, new DpsMeterHud.Row(DpsMeterHud.LAST_HIT, "31.7k", 0),
-                    DpsMeterHud.TOTAL, new DpsMeterHud.Row(DpsMeterHud.TOTAL, "1.24M", 0),
-                    DpsMeterHud.HITS, new DpsMeterHud.Row(DpsMeterHud.HITS, "57", 0));
+                    DpsMeterHud.DPS, new DpsMeterHud.Row(DpsMeterHud.DPS, "48.2k"),
+                    DpsMeterHud.PEAK, new DpsMeterHud.Row(DpsMeterHud.PEAK, "61.5k"),
+                    DpsMeterHud.MAX_HIT, new DpsMeterHud.Row(DpsMeterHud.MAX_HIT, "212k"),
+                    DpsMeterHud.LAST_HIT, new DpsMeterHud.Row(DpsMeterHud.LAST_HIT, "31.7k"),
+                    DpsMeterHud.TOTAL, new DpsMeterHud.Row(DpsMeterHud.TOTAL, "1.24M"),
+                    DpsMeterHud.HITS, new DpsMeterHud.Row(DpsMeterHud.HITS, "57"));
         }
 
         private int stageIndex = -1; // index of the stage badge in the last labels(), or -1

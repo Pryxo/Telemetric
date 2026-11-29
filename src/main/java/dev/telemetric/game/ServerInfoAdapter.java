@@ -8,6 +8,8 @@ import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
+import net.minecraft.util.Util;
 
 import dev.telemetric.Telemetric;
 import dev.telemetric.hud.HudIcon;
@@ -59,8 +61,76 @@ public final class ServerInfoAdapter {
 
     private ServerInfoAdapter() {}
 
+    // ---- FPS: own counter, so the HUD updates 4x a second (vanilla's getFps() only changes once a second) ----------
+    private static final long FPS_WINDOW_NS = 250_000_000L;
+    private static int frameCount;
+    private static long fpsWindowStart;
+    private static int fastFps = -1;
+
+    /** Called from {@code GameRendererMixin} once per rendered frame (render thread). */
+    public static void onFrame() {
+        long now = System.nanoTime();
+        if (fpsWindowStart == 0) fpsWindowStart = now;
+        frameCount++;
+        long elapsed = now - fpsWindowStart;
+        if (elapsed >= FPS_WINDOW_NS) {
+            fastFps = (int) Math.round(frameCount * 1_000_000_000.0 / elapsed);
+            frameCount = 0;
+            fpsWindowStart = now;
+        }
+    }
+
     public static int fps() {
-        return Minecraft.getInstance().getFps();
+        return fastFps >= 0 ? fastFps : Minecraft.getInstance().getFps();
+    }
+
+    // ---- Ping: own round trip via ping/pong packets (the Tab-list latency is only resent every ~30 s) ------------
+    private static final long PING_INTERVAL_MS = 1_000;
+    private static final long PING_STALE_MS = 5_000;
+    private static final int PING_SAMPLES = 3;
+    private static final long[] pingSamples = new long[PING_SAMPLES];
+    private static volatile int pingCount, pingNext;
+    private static volatile long lastPong, lastPingSent;
+    private static volatile Object pingConn;
+
+    /** Called from {@code ClientPacketListenerMixin} for every pong (network thread). */
+    public static void onPong(long sentMillis) {
+        long rtt = Util.getMillis() - sentMillis;
+        if (rtt < 0 || rtt > 60_000) return;
+        synchronized (pingSamples) {
+            pingSamples[pingNext] = rtt;
+            pingNext = (pingNext + 1) % PING_SAMPLES;
+            pingCount = Math.min(PING_SAMPLES, pingCount + 1);
+        }
+        lastPong = Util.getMillis();
+    }
+
+    /** Sends a ping request at most every {@link #PING_INTERVAL_MS} ms; only while something asks for {@link #ping()}. */
+    private static void requestPing(Minecraft mc, ClientPacketListener conn) {
+        if (conn != pingConn) { // new server: old samples don't count
+            pingConn = conn;
+            synchronized (pingSamples) { pingCount = 0; pingNext = 0; }
+            lastPong = 0;
+            lastPingSent = 0;
+        }
+        long now = Util.getMillis();
+        if (now - lastPingSent < PING_INTERVAL_MS || mc.isLocalServer()) return;
+        lastPingSent = now;
+        try {
+            conn.send(new ServerboundPingRequestPacket(now));
+        } catch (RuntimeException ignored) {
+            // connection closing
+        }
+    }
+
+    /** Measured round trip (avg of the last few pongs), or -1 if there's no recent one. */
+    private static int measuredPing() {
+        if (pingCount == 0 || Util.getMillis() - lastPong > PING_STALE_MS) return -1;
+        synchronized (pingSamples) {
+            long sum = 0;
+            for (int i = 0; i < pingCount; i++) sum += pingSamples[i];
+            return (int) Math.round((double) sum / pingCount);
+        }
     }
 
     /** The server sends the world time once every 20 ticks, so the gap between two time packets is 1 s at 20 TPS. */
@@ -101,11 +171,17 @@ public final class ServerInfoAdapter {
         return sum / tpsCount;
     }
 
-    /** Your own latency in ms as the server reports it, or -1 outside multiplayer or when unknown. */
+    /**
+     * Your latency in ms: our own ping/pong round trip (updates every second), else the latency the server reports in
+     * the player list. -1 outside multiplayer or when unknown.
+     */
     public static int ping() {
         Minecraft mc = Minecraft.getInstance();
         ClientPacketListener conn = mc.getConnection();
         if (conn == null || mc.player == null) return -1;
+        requestPing(mc, conn);
+        int measured = measuredPing();
+        if (measured >= 0) return measured;
         PlayerInfo info = conn.getPlayerInfo(mc.player.getUUID());
         return info == null ? -1 : info.getLatency();
     }

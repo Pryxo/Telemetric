@@ -2,6 +2,8 @@ package dev.telemetric.mixin;
 
 import dev.telemetric.game.CustomBagAdapter;
 import dev.telemetric.game.DropAdapter;
+import dev.telemetric.game.ServerInfoAdapter;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,6 +17,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+
+    /** One call per rendered frame, for the Performance HUD's FPS counter. */
+    @Inject(method = "render", at = @At("HEAD"))
+    private void telemetric$frame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+        ServerInfoAdapter.onFrame();
+    }
 
     @Inject(method = "displayItemActivation", at = @At("HEAD"))
     private void telemetric$bagPop(ItemStack stack, CallbackInfo ci) {

@@ -120,6 +120,20 @@ public final class ChatHudAdapter {
         return emojiGlyphs;
     }
 
+    /** One-shot links for a line we post ourselves ({@link #linkNext}). */
+    private record NextLinks(String tail, List<ChatLink> links, long until) {}
+
+    private static final List<NextLinks> NEXT = new CopyOnWriteArrayList<>();
+    private static final long NEXT_MS = 5_000;
+
+    /**
+     * Links for the next new line whose plain text ends with {@code tail}: for our own client lines (posted right after
+     * this call), so player chat with the same words never gets them. Link positions are inside {@code tail}.
+     */
+    public static void linkNext(String tail, List<ChatLink> links) {
+        NEXT.add(new NextLinks(tail, List.copyOf(links), System.currentTimeMillis() + NEXT_MS));
+    }
+
     /** Adds clickable parts to every new line. The linker gets the plain text and returns its links. */
     public static void addLinker(Function<String, List<ChatLink>> linker) {
         LINKERS.add(linker);
@@ -127,9 +141,22 @@ public final class ChatHudAdapter {
 
     /** {@code mixin/ChatComponentMixin}: a new line, before it's stored. */
     public static Component decorate(Component message) {
-        if (message == null || LINKERS.isEmpty() || !ServerGate.onTelos()) return message;
+        if (message == null || (LINKERS.isEmpty() && NEXT.isEmpty()) || !ServerGate.onTelos()) return message;
         String plain = message.getString();
         List<ChatLink> links = new ArrayList<>(2);
+        long now = System.currentTimeMillis();
+        for (NextLinks n : NEXT) {
+            if (n.until() < now) {
+                NEXT.remove(n);
+            } else if (plain.endsWith(n.tail())) {
+                NEXT.remove(n);
+                int off = plain.length() - n.tail().length();
+                for (ChatLink l : n.links()) {
+                    links.add(new ChatLink(l.start() + off, l.end() + off, l.hover(), l.click(), l.rightClick()));
+                }
+                break;
+            }
+        }
         for (Function<String, List<ChatLink>> linker : LINKERS) {
             try {
                 List<ChatLink> l = linker.apply(plain);

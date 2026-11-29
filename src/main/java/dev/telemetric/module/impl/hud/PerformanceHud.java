@@ -73,8 +73,12 @@ public final class PerformanceHud extends LinesHudModule {
         else if (preview) out.add(new Line(toggle.getName(), placeholder));
     }
 
+    /** The Tab-list TPS, else our own estimate from world-time packets. */
     private static String tpsValue() {
-        return ServerInfoAdapter.tabStat("TPS").map(TabStat::value).orElse(null);
+        return ServerInfoAdapter.tabStat("TPS").map(TabStat::value).orElseGet(() -> {
+            double tps = ServerInfoAdapter.tps();
+            return tps < 0 ? null : String.format(java.util.Locale.ROOT, "%.1f", tps);
+        });
     }
 
     /** Latency to the server, with the Tab-list "Ping" as a fallback. */

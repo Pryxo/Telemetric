@@ -36,6 +36,7 @@ import java.util.function.Consumer;
  *       of are offered (Tab) and accepted.</li>
  *   <li>{@code /telemetric status clear} removes it.</li>
  *   <li>{@code /telemetric status refresh} loads the status list again (it's loaded once on start).</li>
+ *   <li>{@code /telemetric party …}: parties, see {@link PartyCommand}.</li>
  * </ul>
  */
 public final class TelemetricCommand {
@@ -62,6 +63,7 @@ public final class TelemetricCommand {
         ClientCommandAdapter.own(ROOT, "status refresh", TelemetricCommand::statusRefresh);
         ClientCommandAdapter.ownArg(ROOT, "status set", "status",
                 () -> HeadStatusApi.cachedTop25().values(), TelemetricCommand::statusSet);
+        PartyCommand.register(ROOT);
         ClientCommandAdapter.alias(ROOT, ALIAS);
     }
 
@@ -81,6 +83,7 @@ public final class TelemetricCommand {
         reply.accept(line("/tm version", "Shows the mod version"));
         reply.accept(line("/tm update-cache", "Downloads and reloads all shared data"));
         statusLines(reply);
+        reply.accept(line("/tm party help", "Party commands (invite, summon, …)"));
     }
 
     private static void openGui(Consumer<String> reply) {

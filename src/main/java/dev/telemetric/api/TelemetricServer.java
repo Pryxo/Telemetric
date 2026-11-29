@@ -23,7 +23,8 @@ import java.util.concurrent.TimeUnit;
  * UUID, name, mod version and the challenge id; then keeps the number of players online with the mod, pushed by the
  * server about once a minute, and the UUIDs of everyone online with the mod ({@code players} → {@link ModUsers}).
  * Reconnects with jittered backoff (2 s doubling to 60 s, reset after a minute up) and stops for good on close code
- * 4002 (protocol no longer supported). Protocol: the server's {@code docs/protocol.md}.
+ * 4002 (protocol no longer supported). Binary frames are party traffic ({@link PartyClient}); the hello lists the
+ * {@code party} feature. Protocol: the server's {@code docs/protocol.md}.
  * No Minecraft imports except through {@link MojangSessionAdapter}.
  */
 public final class TelemetricServer {
@@ -65,6 +66,9 @@ public final class TelemetricServer {
     private static boolean connecting, watching;
     /** Account the open socket said {@code hello} as. */
     private static String helloUuid;
+    /** Sends on one socket must not overlap (the JDK refuses a send while the last one is pending), so they chain. */
+    private static final Object SEND_LOCK = new Object();
+    private static CompletableFuture<?> lastSend = CompletableFuture.completedFuture(null);
 
     private TelemetricServer() {}
 
@@ -106,6 +110,20 @@ public final class TelemetricServer {
     /** Players online with the mod (unique accounts, yourself included), or -1 if unknown. */
     public static int online() {
         return connected() ? online : -1;
+    }
+
+    /**
+     * Sends one binary frame (party traffic) after any that are still being written. False if not connected; a
+     * send that fails later just drops the frame (the link is reconnecting then anyway).
+     */
+    static boolean sendBinary(byte[] frame) {
+        WebSocket ws = socket;
+        if (ws == null || !welcomed) return false;
+        synchronized (SEND_LOCK) {
+            lastSend = lastSend.handle((v, e) -> null)
+                    .thenCompose(v -> ws.sendBinary(java.nio.ByteBuffer.wrap(frame), true));
+        }
+        return true;
     }
 
     private static void connect() {
@@ -223,6 +241,9 @@ public final class TelemetricServer {
         if (version.length() > 32) version = version.substring(0, 32);
         o.addProperty("mod_version", version);
         if (serverId != null) o.addProperty("server_id", serverId);
+        com.google.gson.JsonArray features = new com.google.gson.JsonArray();
+        features.add("party");
+        o.add("features", features);
         return o.toString();
     }
 
@@ -232,6 +253,7 @@ public final class TelemetricServer {
         socket = null;
         welcomed = false;
         ModUsers.clear();
+        PartyClient.onDisconnect();
         if (System.currentTimeMillis() - openedAt >= STABLE_MS) backoffMs = BACKOFF_MIN_MS;
         if (code == CLOSE_UNSUPPORTED) {
             stopped = true;
@@ -274,6 +296,13 @@ public final class TelemetricServer {
                 welcomed = true;
                 verified = o.has("verified") && o.get("verified").getAsBoolean();
                 if (o.has("interval_secs")) intervalSecs = Math.max(1, o.get("interval_secs").getAsInt());
+                boolean party = false;
+                if (o.has("features") && o.get("features").isJsonArray()) {
+                    for (var f : o.getAsJsonArray("features")) {
+                        if (f.isJsonPrimitive() && f.getAsString().equals("party")) party = true;
+                    }
+                }
+                PartyClient.onWelcome(party);
             }
             if (o.has("online")) {
                 online = Math.max(0, o.get("online").getAsInt());
@@ -286,6 +315,7 @@ public final class TelemetricServer {
     /** One per connection attempt; also holds that socket's hello state. */
     private static final class Listener implements WebSocket.Listener {
         private final StringBuilder buffer = new StringBuilder();
+        private final java.io.ByteArrayOutputStream binary = new java.io.ByteArrayOutputStream();
         private final String uuid, name;
         /** The server's challenge id, once it arrived. */
         private volatile String challenge;
@@ -305,6 +335,25 @@ public final class TelemetricServer {
                 String json = buffer.toString();
                 buffer.setLength(0);
                 onMessage(ws, this, json);
+            }
+            ws.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onBinary(WebSocket ws, java.nio.ByteBuffer data, boolean last) {
+            lastRxAt = System.currentTimeMillis();
+            if (last && binary.size() == 0) {
+                PartyClient.onFrame(data); // whole frame in one piece: no copy
+            } else {
+                byte[] part = new byte[data.remaining()];
+                data.get(part);
+                binary.writeBytes(part);
+                if (last) {
+                    java.nio.ByteBuffer whole = java.nio.ByteBuffer.wrap(binary.toByteArray());
+                    binary.reset();
+                    PartyClient.onFrame(whole);
+                }
             }
             ws.request(1);
             return null;

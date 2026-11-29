@@ -42,6 +42,30 @@ public record TelosCharacter(int level, String className, String mode) {
         });
     }
 
+    /**
+     * The mode icon in your Tab "Class" value (the glowing or group colour variant it shows), or null if it has none.
+     */
+    public static ModeGlyph currentModeGlyph() {
+        var stat = ServerInfoAdapter.tabStat("Class").orElse(null);
+        if (stat == null) return null;
+        for (var run : stat.valueRuns()) {
+            if (run.font() == null) continue;
+            for (int cp : run.text().codePoints().toArray()) {
+                if (isModeGlyph(cp)) return new ModeGlyph(cp, run.font());
+            }
+        }
+        return null;
+    }
+
+    /** A mode icon: its code point and the pack font it's drawn with. */
+    public record ModeGlyph(int codePoint, String font) {}
+
+    private static boolean isModeGlyph(int cp) {
+        return cp == NORMAL || cp == NORMAL_GLOW || cp == HARDCORE || cp == HARDCORE_GLOW || cp == SEASONAL
+                || cp == SEASONAL_GLOW || (cp >= GROUP_FIRST && cp <= GROUP_LAST)
+                || (cp >= GROUP_GLOW_FIRST && cp <= GROUP_GLOW_LAST);
+    }
+
     /** The capitalised class name found in {@code text} ("Knight"), or "". */
     public static String className(String text) {
         String lower = text.toLowerCase(Locale.ROOT);
