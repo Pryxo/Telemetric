@@ -120,6 +120,7 @@ public final class Telemetric implements ClientModInitializer {
             showUpdateNotice();
         }
         wasOnTelos = onTelos;
+        dev.telemetric.api.PartyClient.tickPresence(onTelos); // party members off Telos show as offline
         if (!onTelos) {
             Keybinds.consumeOpenGui(); // throw away presses made off Telos
             if (client.screen instanceof ClickGuiScreen || client.screen instanceof HudEditorScreen

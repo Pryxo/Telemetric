@@ -243,6 +243,7 @@ public final class TelemetricServer {
         if (serverId != null) o.addProperty("server_id", serverId);
         com.google.gson.JsonArray features = new com.google.gson.JsonArray();
         features.add("party");
+        features.add("presence"); // PartyClient sends PRESENCE: online in a party = on Telos
         o.add("features", features);
         return o.toString();
     }

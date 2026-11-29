@@ -29,7 +29,7 @@ public final class PartyClient {
 
     // opcodes, client to server
     private static final byte CREATE = 0x01, INVITE = 0x02, ACCEPT = 0x03, DECLINE = 0x04, LEAVE = 0x05, KICK = 0x06,
-            TRANSFER = 0x07, PERMS = 0x08, SUMMON = 0x09, DISBAND = 0x0A, STATUS = 0x10;
+            TRANSFER = 0x07, PERMS = 0x08, SUMMON = 0x09, DISBAND = 0x0A, STATUS = 0x10, PRESENCE = 0x11;
     // opcodes, server to client
     private static final int RESULT = 0x81, PARTY = 0x82, STATUSES = 0x83, INVITES = 0x84, SUMMONED = 0x85;
 
@@ -219,7 +219,7 @@ public final class PartyClient {
             case NOT_IN_PARTY -> "You are not in a party.";
             case ALREADY_IN_PARTY -> "You are already in a party. Leave it first.";
             case NO_PERMISSION -> "You don't have permission for that in this party.";
-            case NOT_FOUND -> "That player isn't online with Telemetric.";
+            case NOT_FOUND -> "That player isn't on Telos with Telemetric.";
             case PARTY_FULL -> "The party is full.";
             case NO_INVITE -> "That invite has expired.";
             case NOT_MEMBER -> "That player isn't in your party.";
@@ -242,12 +242,53 @@ public final class PartyClient {
         supported = partySupported;
         reset();
         freshUntil = System.currentTimeMillis() + RESUME_MS;
+        synchronized (PRESENCE_LOCK) {
+            sentInGame = null; // a new socket starts as "not on Telos" on the server
+        }
+        sendPresence();
     }
 
     /** The link dropped. */
     static void onDisconnect() {
         supported = false;
         reset();
+        synchronized (PRESENCE_LOCK) {
+            sentInGame = null;
+        }
+    }
+
+    // ---- presence ----
+
+    /**
+     * Leaving Telos is reported this long after it happened, so a realm switch that briefly drops the world doesn't show
+     * you as offline to your party. Coming back is reported right away.
+     */
+    private static final long AWAY_DELAY_MS = 10_000;
+    private static volatile boolean inGame;
+    /** Client thread only. */
+    private static long lastOnTelos;
+    /** What this socket last told the server; null = nothing yet. Guarded by {@link #PRESENCE_LOCK}. */
+    private static Boolean sentInGame;
+    private static final Object PRESENCE_LOCK = new Object();
+
+    /**
+     * Every client tick: whether this game is in a world on Telos. The server only shows you as online in your party
+     * while it is, not just while the game (and so this link) is running.
+     */
+    public static void tickPresence(boolean onTelos) {
+        long now = System.currentTimeMillis();
+        if (onTelos) lastOnTelos = now;
+        inGame = onTelos || (inGame && now - lastOnTelos < AWAY_DELAY_MS);
+        sendPresence(); // cheap when nothing changed
+    }
+
+    /** Tells the server {@link #inGame} unless this socket already knows it. Client thread or socket thread. */
+    private static void sendPresence() {
+        synchronized (PRESENCE_LOCK) {
+            boolean want = inGame;
+            if (!available() || (sentInGame != null && sentInGame == want)) return;
+            if (TelemetricServer.sendBinary(new byte[] {PRESENCE, (byte) (want ? 1 : 0)})) sentInGame = want;
+        }
     }
 
     private static void reset() {
