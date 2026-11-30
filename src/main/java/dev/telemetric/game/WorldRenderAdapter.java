@@ -477,6 +477,7 @@ public final class WorldRenderAdapter {
                     .withLocation(Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "pipeline/lines_see_through"))
                     .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
                     .build();
+            IrisCompat.assign(pipeline, "LINES");
             seeThroughLines = renderType("lines_see_through", pipeline);
         } catch (RuntimeException | LinkageError e) {
             seeThroughFailed = true;
@@ -493,6 +494,7 @@ public final class WorldRenderAdapter {
                     .withLocation(Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "pipeline/lines_under"))
                     .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
                     .build();
+            IrisCompat.assign(pipeline, "LINES");
             underLines = renderType("lines_under", pipeline);
         } catch (RuntimeException | LinkageError e) {
             underFailed = true;
@@ -517,7 +519,7 @@ public final class WorldRenderAdapter {
     }
 
     private static RenderPipeline quadPipeline(String name, DepthStencilState depth) {
-        return RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        RenderPipeline pipeline = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "pipeline/" + name))
                 .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
                 .withCull(false)
@@ -525,6 +527,8 @@ public final class WorldRenderAdapter {
                         ColorTargetState.WRITE_ALL))
                 .withDepthStencilState(depth)
                 .build();
+        IrisCompat.assign(pipeline, "BASIC");
+        return pipeline;
     }
 
     private static RenderType renderType(String name, RenderPipeline pipeline) {
