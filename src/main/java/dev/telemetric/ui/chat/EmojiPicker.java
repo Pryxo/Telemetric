@@ -11,6 +11,7 @@ import dev.telemetric.ui.animation.Animation;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
 import dev.telemetric.ui.framework.Hit;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Icons;
 import dev.telemetric.ui.render.Render2D;
@@ -64,6 +65,7 @@ final class EmojiPicker {
     private static boolean open;
     private static String query = "";
     private static double scrollTarget;
+    private static final ScrollbarDrag BAR = new ScrollbarDrag();
     private static boolean dirty;
     private static int screenW, screenH, contentH;
     private static List<String> favorites = new ArrayList<>();
@@ -113,6 +115,7 @@ final class EmojiPicker {
     /** The chat screen went away: close without the fade. */
     static void onChatClosed(ChatModule chat) {
         if (dragging) endDrag(chat);
+        BAR.release();
         offLoaded = false;
         if (open) close(chat);
         OPEN.snapTo(0);
@@ -294,6 +297,14 @@ final class EmojiPicker {
             if (InputUtil.isKeyDown(InputUtil.mouseCode(1))) moveTo(mouseX - grabX, mouseY - grabY);
             else endDrag(chat);
         }
+        if (BAR.dragging()) { // the chat screen doesn't forward drags: follow the held left button here
+            if (open && InputUtil.isKeyDown(InputUtil.mouseCode(0))) {
+                scrollTarget = BAR.drag(mouseY);
+                SCROLL.snapTo(scrollTarget);
+            } else {
+                BAR.release();
+            }
+        }
         Theme p = Telemetric.get().theme().palette();
         R.begin(graphics, false);
         try {
@@ -456,8 +467,13 @@ final class EmojiPicker {
         int max = maxScroll();
         if (max > 0) {
             int th = Math.max(12, bh * bh / Math.max(1, contentH));
-            int ty = by + (int) Math.round((bh - th) * Math.clamp(SCROLL.get() / max, 0, 1));
-            R.roundedRect(px() + W - SCROLLBAR - 1, ty, 2, th, 1, ColorUtil.fade(p.textMuted(), overPanel ? 0.5 : 0.25));
+            BAR.layout(px() + W - SCROLLBAR - 2, SCROLLBAR + 2, by, bh, th, max);
+            boolean hot = BAR.dragging() || BAR.over(mx, my);
+            int ty = BAR.thumbY(Math.clamp(SCROLL.get(), 0, max));
+            R.roundedRect(px() + W - SCROLLBAR - (hot ? 2 : 1), ty, hot ? 3 : 2, th, 1,
+                    ColorUtil.fade(p.textMuted(), hot ? 0.9 : overPanel ? 0.5 : 0.25));
+        } else {
+            BAR.hide();
         }
         return hovered;
     }
@@ -489,6 +505,14 @@ final class EmojiPicker {
         if (!inPanel(mx, my)) {
             close(chat);
             return false; // the click still reaches the chat
+        }
+        if (button == 0) {
+            double target = BAR.press(mx, my, SCROLL.get());
+            if (!Double.isNaN(target)) {
+                scrollTarget = target;
+                SCROLL.snapTo(target);
+                return true;
+            }
         }
         int sx = px() + PAD, sw = W - PAD * 2;
         if (!query.isEmpty() && in(mx, my, sx + sw - CLEAR_W, py() + PAD, CLEAR_W, SEARCH_H)) {

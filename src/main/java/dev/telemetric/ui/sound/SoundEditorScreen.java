@@ -19,6 +19,7 @@ import dev.telemetric.ui.clickgui.Layout;
 import dev.telemetric.ui.clickgui.ToastRenderer;
 import dev.telemetric.ui.framework.Hit;
 import dev.telemetric.ui.framework.MouseButton;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.notification.Toasts;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Icons;
@@ -74,6 +75,7 @@ public class SoundEditorScreen extends Screen {
     private final Render2D r = new Render2D();
     private final Animation open = new Animation(Durations.SCREEN, Easing.OUT_CUBIC, 0);
     private final Animation scroll = new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 0);
+    private final ScrollbarDrag bar = new ScrollbarDrag();
     private final Map<String, Animation> hover = new HashMap<>();
     private final ToastRenderer toasts = new ToastRenderer(() -> Telemetric.get().theme().palette());
     private final List<Region> regions = new ArrayList<>();
@@ -286,6 +288,7 @@ public class SoundEditorScreen extends Screen {
         if (entriesVersion != SoundEdits.version()) rebuild();
         regions.clear();
         tip = null;
+        if (!bar.dragging()) bar.hide();
         r.begin(graphics, mod.theme().textShadow());
         try {
             r.pushAlpha(open.get());
@@ -505,8 +508,9 @@ public class SoundEditorScreen extends Screen {
         r.popClip();
         if (maxScroll > 0) {
             int barH = Math.max(12, (int) ((double) h * h / (contentH)));
-            int barY = y + (int) Math.round((h - barH) * (off / maxScroll));
-            r.roundedRect(x + w - 2, barY, 2, barH, 1, p.border());
+            bar.layout(x + w - 5, 6, y, h, barH, maxScroll);
+            boolean hot = bar.dragging() || bar.over(mx, my);
+            r.roundedRect(hot ? x + w - 3 : x + w - 2, bar.thumbY(off), hot ? 3 : 2, barH, 1, hot ? p.textMuted() : p.border());
         }
     }
 
@@ -690,6 +694,14 @@ public class SoundEditorScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         int button = event.button();
+        if (button == MouseButton.LEFT) {
+            double target = bar.press(mx, my, scroll.get());
+            if (!Double.isNaN(target)) {
+                scroll.snapTo(target);
+                searchFocused = false;
+                return true;
+            }
+        }
         for (int i = regions.size() - 1; i >= 0; i--) {
             Region reg = regions.get(i);
             if (!reg.contains(mx, my)) continue;
@@ -705,6 +717,21 @@ public class SoundEditorScreen extends Screen {
         }
         searchFocused = false;
         return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (bar.dragging()) {
+            scroll.snapTo(bar.drag(event.y()));
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == MouseButton.LEFT && bar.release()) return true;
+        return super.mouseReleased(event);
     }
 
     @Override

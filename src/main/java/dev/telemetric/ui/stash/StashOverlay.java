@@ -10,6 +10,7 @@ import dev.telemetric.stash.StashMode;
 import dev.telemetric.stash.StashPage;
 import dev.telemetric.stash.StashSession;
 import dev.telemetric.ui.framework.Hit;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Render2D;
 import dev.telemetric.ui.theme.Theme;
@@ -61,6 +62,8 @@ public final class StashOverlay {
     /** The mouse position in natural units on the last frame (keys don't carry a position). */
     private static int lastNx = Integer.MIN_VALUE, lastNy = Integer.MIN_VALUE;
     private static int scrollRow;
+    /** The page scrollbar (overlay units, offset in rows). */
+    private static final ScrollbarDrag BAR = new ScrollbarDrag();
     private static int followedPage;
     // header hit boxes (natural units)
     private static int scanX, normalX, seasonalX, pillW, pillY, pillH, scanW, convertX, convertW;
@@ -170,6 +173,7 @@ public final class StashOverlay {
                 hovered = drawCards(r, p, session, book, radius, hover);
             }
             if (scroll) drawScrollbar(r, p);
+            else BAR.hide();
 
             if (shadows) r.shadow(invX, invY, INV_W, INV_H, radius, p.shadow(), 6);
             r.roundedRect(invX, invY, INV_W, INV_H, radius, p.panel());
@@ -423,9 +427,10 @@ public final class StashOverlay {
         int trackH = height - trackY - PAD;
         r.roundedRect(trackX, trackY, SCROLLBAR_W, trackH, SCROLLBAR_W / 2, p.control());
         int thumbH = Math.max(8, trackH * visRows / totalRows);
-        int range = totalRows - visRows;
-        int thumbY = trackY + (range == 0 ? 0 : (trackH - thumbH) * scrollRow / range);
-        r.roundedRect(trackX, thumbY, SCROLLBAR_W, thumbH, SCROLLBAR_W / 2, p.accent());
+        BAR.layout(trackX - 1, SCROLLBAR_W + 2, trackY, trackH, thumbH, totalRows - visRows);
+        boolean hot = BAR.dragging() || BAR.over(lastNx, lastNy);
+        r.roundedRect(trackX, BAR.thumbY(scrollRow), SCROLLBAR_W, thumbH, SCROLLBAR_W / 2,
+                hot ? ColorUtil.lerp(p.accent(), p.text(), 0.3f) : p.accent());
     }
 
     /** Scrolls so the current page stays visible whenever it changes. */
@@ -498,6 +503,13 @@ public final class StashOverlay {
             return true;
         }
         searchFocused = false;
+        if (button == 0) {
+            double row = BAR.press(nx, ny, scrollRow);
+            if (!Double.isNaN(row)) {
+                scrollRow = clamp((int) Math.round(row), 0, totalRows - visRows);
+                return true;
+            }
+        }
         StashSession session = StashSession.get();
         boolean inMain = Hit.inside(nx, ny, 0, 0, width, height);
         boolean inInv = Hit.inside(nx, ny, invX, invY, INV_W, INV_H);
@@ -563,6 +575,11 @@ public final class StashOverlay {
      * passes over while Shift stays held (inventory to the shown stash page, or the shown stash page to the inventory).
      */
     public static boolean mouseDragged(double mouseX, double mouseY, int button, boolean shift) {
+        if (laidOut && BAR.dragging()) {
+            double row = BAR.drag((mouseY - oy) / scale);
+            if (!Double.isNaN(row)) scrollRow = clamp((int) Math.round(row), 0, totalRows - visRows);
+            return true;
+        }
         if (!laidOut || !shiftDrag || button != shiftDragButton) return true;
         int nx = (int) Math.floor((mouseX - ox) / scale);
         int ny = (int) Math.floor((mouseY - oy) / scale);
@@ -579,6 +596,7 @@ public final class StashOverlay {
     }
 
     public static void mouseReleased(int button) {
+        if (button == 0) BAR.release();
         if (button == shiftDragButton) {
             shiftDrag = false;
             dragVisited.clear();
@@ -693,6 +711,7 @@ public final class StashOverlay {
         cancelRename();
         searchFocused = false; // the search text stays for the next time the stash opens
         shiftDrag = false;
+        BAR.release();
         dragVisited.clear();
     }
 

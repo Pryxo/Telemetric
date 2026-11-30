@@ -23,6 +23,7 @@ import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
 import dev.telemetric.ui.framework.Hit;
 import dev.telemetric.ui.framework.MouseButton;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Fx;
 import dev.telemetric.ui.render.Icons;
@@ -110,6 +111,7 @@ public final class ProfileScreen extends Screen {
     private final Map<String, Animation> hover = new HashMap<>();
     private final Map<String, Animation> scroll = new HashMap<>();
     private final Map<String, Double> scrollTarget = new HashMap<>();
+    private final ScrollbarDrag bar = new ScrollbarDrag();
     private final List<Hot> hots = new ArrayList<>();
     private final Deque<String> history = new ArrayDeque<>();
 
@@ -257,6 +259,7 @@ public final class ProfileScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         this.mouseX = mouseX;
+        if (!bar.dragging()) bar.hide();
         this.mouseY = mouseY;
         ThemeManager themes = Telemetric.get().theme();
         themes.update();
@@ -564,11 +567,22 @@ public final class ProfileScreen extends Screen {
     }
 
     private void scrollbar(Theme p, double offset) {
-        if (contentH <= viewH) return;
+        if (contentH <= viewH) {
+            bar.hide();
+            return;
+        }
         int trackX = px + pw - 4;
         int thumbH = Math.max(12, viewH * viewH / contentH);
-        int thumbY = viewY + (int) Math.round((viewH - thumbH) * (offset / (contentH - viewH)));
-        r.roundedRect(trackX, thumbY, 2, thumbH, 1, ColorUtil.fade(p.textMuted(), 0.5));
+        bar.layout(px + pw - 6, 6, viewY, viewH, thumbH, contentH - viewH);
+        boolean hot = bar.dragging() || bar.over(mouseX, mouseY);
+        r.roundedRect(hot ? trackX - 1 : trackX, bar.thumbY(offset), hot ? 3 : 2, thumbH, 1,
+                ColorUtil.fade(p.textMuted(), hot ? 0.9 : 0.5));
+    }
+
+    /** Jumps (drag) the current view's scroll to {@code target}, without easing so the thumb stays under the mouse. */
+    private void setScroll(double target) {
+        scrollTarget.put(scrollKey, target);
+        scroll.computeIfAbsent(scrollKey, k -> new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 0)).snapTo(target);
     }
 
     private void clampScroll() {
@@ -1450,6 +1464,11 @@ public final class ProfileScreen extends Screen {
             return true;
         }
         if (event.button() != MouseButton.LEFT) return super.mouseClicked(event, doubleClick);
+        double barTarget = bar.press(event.x(), event.y(), scroll.containsKey(scrollKey) ? scroll.get(scrollKey).get() : 0);
+        if (!Double.isNaN(barTarget)) {
+            setScroll(barTarget);
+            return true;
+        }
         Focus before = focus;
         focus = Focus.NONE;
         for (int i = hots.size() - 1; i >= 0; i--) {
@@ -1464,6 +1483,21 @@ public final class ProfileScreen extends Screen {
             return true;
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (bar.dragging()) {
+            setScroll(bar.drag(event.y()));
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == MouseButton.LEFT && bar.release()) return true;
+        return super.mouseReleased(event);
     }
 
     @Override

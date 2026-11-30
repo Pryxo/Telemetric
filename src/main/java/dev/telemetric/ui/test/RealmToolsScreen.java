@@ -24,6 +24,7 @@ import dev.telemetric.ui.clickgui.Layout;
 import dev.telemetric.ui.clickgui.ToastRenderer;
 import dev.telemetric.ui.framework.Hit;
 import dev.telemetric.ui.framework.MouseButton;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.notification.Toasts;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Icons;
@@ -97,6 +98,8 @@ public class RealmToolsScreen extends Screen {
     private final Animation open = new Animation(Durations.SCREEN, Easing.OUT_CUBIC, 0);
     private final Animation scroll = new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 0);
     private final Animation pickerScroll = new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 0);
+    private final Animation sideScroll = new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 0);
+    private final ScrollbarDrag gridBar = new ScrollbarDrag(), pickerBar = new ScrollbarDrag(), sideBar = new ScrollbarDrag();
     private final Map<String, Animation> hover = new HashMap<>();
     private final ToastRenderer toasts = new ToastRenderer(() -> Telemetric.get().theme().palette());
     private final List<Region> regions = new ArrayList<>();
@@ -113,8 +116,8 @@ public class RealmToolsScreen extends Screen {
     private String shownKey = "";
     private String selectedItem;
     private int amountIndex;
-    private double maxScroll;
-    private int clipY, clipBottom;
+    private double maxScroll, maxSideScroll;
+    private int clipY, clipBottom, sideX, sideY, sideH;
 
     // trait tab
     private String editUuid = "";
@@ -288,6 +291,10 @@ public class RealmToolsScreen extends Screen {
         regions.clear();
         tip = null;
         tipItem = null;
+        if (!gridBar.dragging()) gridBar.hide();
+        if (!pickerBar.dragging()) pickerBar.hide();
+        if (!sideBar.dragging()) sideBar.hide();
+        sideH = 0;
         r.begin(graphics, mod.theme().textShadow());
         try {
             r.pushAlpha(open.get());
@@ -424,25 +431,38 @@ public class RealmToolsScreen extends Screen {
         itemDetails(p, x, detailsY, w, mx, my);
     }
 
+    /** Group list; scrolls (wheel or its bar in the gap to the grid) when there are more groups than fit. */
     private void sidebar(Theme p, int x, int y, int h, int mx, int my) {
+        sideX = x;
+        sideY = y;
+        sideH = h;
+        int contentH = (SIDE_ROW + 2) * (1 + RealmCatalog.groups().size()) + GAP + 12 - 2;
+        maxSideScroll = Math.max(0, contentH - h);
+        if (sideScroll.getTarget() > maxSideScroll) sideScroll.snapTo(maxSideScroll);
+        int off = (int) Math.round(sideScroll.get());
         r.pushClip(x, y, SIDE_W, h);
-        int cy = sideRow(p, "side:all", "All Items", RealmCatalog.items().size(), group == null, x, y, y + h,
+        int cy = sideRow(p, "side:all", "All Items", RealmCatalog.items().size(), group == null, x, y - off, y, y + h,
                 () -> showGroup(null), mx, my);
         cy += GAP;
         r.text("Groups", x + 4, cy + 2, p.textDisabled());
         cy += 12;
         for (Map.Entry<String, List<String>> e : RealmCatalog.groups().entrySet()) {
-            String g = e.getKey();
-            cy = sideRow(p, "side:" + g, RealmCatalog.pretty(g), e.getValue().size(), g.equals(group), x, cy, y + h,
-                    () -> showGroup(g), mx, my);
             if (cy > y + h) break;
+            String g = e.getKey();
+            if (cy + SIDE_ROW <= y) {
+                cy += SIDE_ROW + 2;
+                continue;
+            }
+            cy = sideRow(p, "side:" + g, RealmCatalog.pretty(g), e.getValue().size(), g.equals(group), x, cy, y, y + h,
+                    () -> showGroup(g), mx, my);
         }
         r.popClip();
+        scrollbar(p, sideBar, x + SIDE_W + 3, y, h, contentH, off, maxSideScroll, mx, my);
     }
 
-    private int sideRow(Theme p, String key, String label, int count, boolean current, int x, int y, int bottom,
+    private int sideRow(Theme p, String key, String label, int count, boolean current, int x, int y, int top, int bottom,
                         Runnable action, int mx, int my) {
-        boolean over = Hit.inside(mx, my, x, y, SIDE_W, SIDE_ROW);
+        boolean over = Hit.inside(mx, my, x, y, SIDE_W, SIDE_ROW) && my >= top && my < bottom;
         double h = hov(key, over && !current);
         int bg = current ? p.surfaceActive() : ColorUtil.fade(p.surfaceHover(), h);
         if (ColorUtil.alpha(bg) > 0) r.roundedRect(x, y, SIDE_W, SIDE_ROW, CELL_RADIUS, bg);
@@ -451,7 +471,8 @@ public class RealmToolsScreen extends Screen {
         int cw = r.textWidth(c) + 4;
         r.text(r.trim(label, SIDE_W - 10 - cw), x + 7, y + (SIDE_ROW - 8) / 2, current || h > 0.5 ? p.text() : p.textMuted());
         r.textRight(c, x + SIDE_W - 4, y + (SIDE_ROW - 8) / 2, p.textDisabled());
-        if (y + SIDE_ROW <= bottom) addRegion(x, y, SIDE_W, SIDE_ROW, action, null, null, null, key, mx, my);
+        int ry = Math.max(y, top), rb = Math.min(y + SIDE_ROW, bottom); // clickable part inside the scroll clip
+        if (rb > ry) addRegion(x, ry, SIDE_W, rb - ry, action, null, null, null, key, mx, my);
         return y + SIDE_ROW + 2;
     }
 
@@ -485,14 +506,19 @@ public class RealmToolsScreen extends Screen {
             }
         }
         r.popClip();
-        scrollbar(p, x + w - 2, y, h, contentH, off, maxScroll);
+        scrollbar(p, gridBar, x + w - 2, y, h, contentH, off, maxScroll, mx, my);
     }
 
-    private void scrollbar(Theme p, int x, int y, int h, int contentH, int off, double max) {
-        if (max <= 0) return;
+    /** A thin bar; {@code bar} keeps its geometry so it can be dragged (brighter while hovered or held). */
+    private void scrollbar(Theme p, ScrollbarDrag bar, int x, int y, int h, int contentH, int off, double max, int mx, int my) {
+        if (max <= 0) {
+            bar.hide();
+            return;
+        }
         int barH = Math.max(12, (int) ((double) h * h / contentH));
-        int barY = y + (int) Math.round((h - barH) * (off / max));
-        r.roundedRect(x, barY, 2, barH, 1, p.border());
+        bar.layout(x - ScrollbarDrag.GRAB_W + 3, ScrollbarDrag.GRAB_W, y, h, barH, max);
+        boolean hot = bar.dragging() || bar.over(mx, my);
+        r.roundedRect(hot ? x - 1 : x, bar.thumbY(off), hot ? 3 : 2, barH, 1, hot ? p.textMuted() : p.border());
     }
 
     private void itemTile(Theme p, String id, int x, int y, int w, boolean inGrid, int mx, int my) {
@@ -737,7 +763,7 @@ public class RealmToolsScreen extends Screen {
             cy += TRAIT_ROW + 2;
         }
         r.popClip();
-        scrollbar(p, x + w - 4, ly, lh, contentH, off, maxPickerScroll);
+        scrollbar(p, pickerBar, x + w - 4, ly, lh, contentH, off, maxPickerScroll, mx, my);
     }
 
     private void traitRow(Theme p, List<Trait> levels, int x, int y, int w, int mx, int my) {
@@ -826,6 +852,26 @@ public class RealmToolsScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         int button = event.button();
+        if (button == MouseButton.LEFT) {
+            double grid = gridBar.press(mx, my, scroll.get());
+            if (!Double.isNaN(grid)) {
+                scroll.snapTo(grid);
+                searchFocused = false;
+                return true;
+            }
+            double picker = pickerBar.press(mx, my, pickerScroll.get());
+            if (!Double.isNaN(picker)) {
+                pickerScroll.snapTo(picker);
+                searchFocused = false;
+                return true;
+            }
+            double side = sideBar.press(mx, my, sideScroll.get());
+            if (!Double.isNaN(side)) {
+                sideScroll.snapTo(side);
+                searchFocused = false;
+                return true;
+            }
+        }
         for (int i = regions.size() - 1; i >= 0; i--) {
             Region reg = regions.get(i);
             if (!reg.contains(mx, my)) continue;
@@ -844,6 +890,29 @@ public class RealmToolsScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (gridBar.dragging()) {
+            scroll.snapTo(gridBar.drag(event.y()));
+            return true;
+        }
+        if (pickerBar.dragging()) {
+            pickerScroll.snapTo(pickerBar.drag(event.y()));
+            return true;
+        }
+        if (sideBar.dragging()) {
+            sideScroll.snapTo(sideBar.drag(event.y()));
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == MouseButton.LEFT && (gridBar.release() | pickerBar.release() | sideBar.release())) return true;
+        return super.mouseReleased(event);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scrollY == 0) return false;
         for (int i = regions.size() - 1; i >= 0; i--) {
@@ -854,7 +923,9 @@ public class RealmToolsScreen extends Screen {
                 return true;
             }
         }
-        if (tab == Tab.ITEMS) {
+        if (tab == Tab.ITEMS && sideH > 0 && Hit.inside(mouseX, mouseY, sideX, sideY, SIDE_W + PAD, sideH)) {
+            sideScroll.animateTo(Math.clamp(sideScroll.getTarget() - scrollY * (SIDE_ROW + 2) * 2, 0, maxSideScroll));
+        } else if (tab == Tab.ITEMS) {
             scroll.animateTo(Math.clamp(scroll.getTarget() - scrollY * (TILE_H + GAP) * 1.5, 0, maxScroll));
         } else {
             pickerScroll.animateTo(Math.clamp(pickerScroll.getTarget() - scrollY * (TRAIT_ROW + 2) * 2, 0, maxPickerScroll));

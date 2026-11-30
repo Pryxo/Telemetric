@@ -106,6 +106,7 @@ public abstract class DropdownComponent<S extends Setting<?>> extends SettingCom
         while (optionHover.size() < labels.size()) optionHover.add(new Animation(Durations.HOVER, Easing.OUT_CUBIC));
 
         List<Integer> matches = matches(labels);
+        if (searchable()) search.followDrag(mouseY, matches.size());
         int first = searchable() ? search.first(matches.size()) : 0;
         int rows = searchable() ? search.visibleRows(matches.size()) : matches.size();
         int listY = y + Layout.SETTING_HEIGHT;
@@ -123,14 +124,14 @@ public abstract class DropdownComponent<S extends Setting<?>> extends SettingCom
         for (int k = first; k < shownEnd; k++) {
             int i = matches.get(k);
             int oy = rowsY + (k - first) * Layout.OPTION_HEIGHT;
-            boolean hovered = expanded && Hit.inside(mouseX, mouseY, x, oy, width, Layout.OPTION_HEIGHT)
+            boolean hovered = expanded && !search.draggingScrollbar() && Hit.inside(mouseX, mouseY, x, oy, width, Layout.OPTION_HEIGHT)
                     && mouseY < listY + listH;
             Animation h = optionHover.get(i);
             h.animateTo(hovered ? 1 : 0);
             if (h.get() > 0.01) r.rect(boxX, oy, boxW, Layout.OPTION_HEIGHT, ColorUtil.fade(p.surfaceHover(), h.get()));
             renderOption(r, i, labels.get(i), oy, boxX, h.get(), isSelected(i), p);
         }
-        if (searchable()) search.renderScrollbar(r, boxX + boxW - 2, rowsY, matches.size(), p);
+        if (searchable()) search.renderScrollbar(r, boxX + boxW - 2, rowsY, matches.size(), p, mouseX, mouseY);
         r.popAlpha();
         r.popClip();
     }
@@ -149,6 +150,10 @@ public abstract class DropdownComponent<S extends Setting<?>> extends SettingCom
             return true;
         }
         List<Integer> matches = matches(optionLabels());
+        if (searchable() && search.pressScrollbar(mouseX, mouseY, matches.size())) {
+            ctx.capture(this);
+            return true;
+        }
         int first = searchable() ? search.first(matches.size()) : 0;
         int k = first + (int) ((mouseY - rowsY()) / Layout.OPTION_HEIGHT);
         if (k >= first && k < matches.size()) choose(matches.get(k));
@@ -169,7 +174,15 @@ public abstract class DropdownComponent<S extends Setting<?>> extends SettingCom
 
     private void closeSearch() {
         search.reset();
+        ctx.releaseCapture(this);
         ctx.releaseFocus(this);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button != MouseButton.LEFT || !search.releaseScrollbar()) return false;
+        ctx.releaseCapture(this);
+        return true;
     }
 
     @Override

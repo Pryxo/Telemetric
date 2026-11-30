@@ -5,6 +5,7 @@ import dev.telemetric.ui.animation.Animation;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
 import dev.telemetric.ui.clickgui.Layout;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Render2D;
 import dev.telemetric.ui.theme.Theme;
@@ -33,6 +34,7 @@ final class DropdownSearch {
     private final Animation focus = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
     private String query = "";
     private int scroll;
+    private final ScrollbarDrag bar = new ScrollbarDrag();
     private long caretTime;
 
     String query() {
@@ -42,6 +44,7 @@ final class DropdownSearch {
     void reset() {
         query = "";
         scroll = 0;
+        bar.release();
     }
 
     void restartCaret() {
@@ -102,14 +105,42 @@ final class DropdownSearch {
         if (caretOn) r.rect(tx, ty - 1, 1, 9, p.accent());
     }
 
-    /** A thin scrollbar on the right edge of the row window (only when there are more matches than fit). */
-    void renderScrollbar(Render2D r, int x, int rowsY, int matchCount, Theme p) {
-        if (matchCount <= MAX_ROWS) return;
+    /** While the scrollbar is held, moves the row window with the mouse (call before {@link #first}). */
+    void followDrag(double mouseY, int matchCount) {
+        double row = bar.drag(mouseY);
+        if (!Double.isNaN(row)) scroll = Math.clamp((int) Math.round(row), 0, Math.max(0, matchCount - MAX_ROWS));
+    }
+
+    /** Left-click on the scrollbar: grabs it (or jumps on a track click). Returns false if the click missed it. */
+    boolean pressScrollbar(double mouseX, double mouseY, int matchCount) {
+        double row = bar.press(mouseX, mouseY, first(matchCount));
+        if (Double.isNaN(row)) return false;
+        scroll = Math.clamp((int) Math.round(row), 0, Math.max(0, matchCount - MAX_ROWS));
+        return true;
+    }
+
+    /** Ends a scrollbar drag; true if one was running. */
+    boolean releaseScrollbar() {
+        return bar.release();
+    }
+
+    boolean draggingScrollbar() {
+        return bar.dragging();
+    }
+
+    /** A thin scrollbar on the right edge of the row window (only when there are more matches than fit); draggable. */
+    void renderScrollbar(Render2D r, int x, int rowsY, int matchCount, Theme p, int mouseX, int mouseY) {
+        if (matchCount <= MAX_ROWS) {
+            bar.hide();
+            return;
+        }
         int trackH = MAX_ROWS * Layout.OPTION_HEIGHT;
         int thumbH = Math.max(6, trackH * MAX_ROWS / matchCount);
-        int thumbY = rowsY + (trackH - thumbH) * first(matchCount) / (matchCount - MAX_ROWS);
+        bar.layout(x - 2, 4, rowsY, trackH, thumbH, matchCount - MAX_ROWS);
+        boolean hot = bar.dragging() || bar.over(mouseX, mouseY);
+        int thumbY = bar.thumbY(first(matchCount));
         r.rect(x, rowsY, 1, trackH, ColorUtil.fade(p.border(), 0.6));
-        r.rect(x, thumbY, 1, thumbH, p.accent());
+        r.rect(hot ? x - 1 : x, thumbY, hot ? 2 : 1, thumbH, p.accent());
     }
 
     /** Edits the query. Every key is consumed so typing never triggers GUI shortcuts. */

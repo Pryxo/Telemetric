@@ -7,6 +7,7 @@ import dev.telemetric.ui.animation.Animation;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
 import dev.telemetric.ui.animation.OpenStyle;
+import dev.telemetric.ui.framework.ScrollbarDrag;
 import dev.telemetric.ui.framework.GuiContext;
 import dev.telemetric.ui.framework.Hit;
 import dev.telemetric.ui.framework.MouseButton;
@@ -60,6 +61,7 @@ public class Panel extends UIComponent {
     private int bodyY, bodyH;
 
     private boolean dragging;
+    private final ScrollbarDrag bar = new ScrollbarDrag();
     private double dragOffX, dragOffY;
 
     public Panel(GuiContext ctx, Category category, List<Module> categoryModules, GuiLayout.PanelState state) {
@@ -171,6 +173,7 @@ public class Panel extends UIComponent {
                 (int) (screenH * ctx.ui().maxPanelHeight.get() / 100.0) - Layout.HEADER_HEIGHT - Layout.PANEL_FOOTER - state.y);
         int visibleBody = Math.min(content, maxBody);
         maxScroll = Math.max(0, content - visibleBody);
+        if (bar.dragging()) scrollTarget = bar.drag(mouseY);
         scrollTarget = Math.clamp(scrollTarget, 0, maxScroll);
         scroll.animateTo(scrollTarget);
 
@@ -273,13 +276,18 @@ public class Panel extends UIComponent {
 
             // scrollbar
             if (maxScroll > 0) {
-                boolean hot = mouseInBody && isHovered(mouseX, mouseY);
-                scrollbar.animateTo(hot ? 1 : 0.35);
                 int trackH = bodyH - 4;
                 int thumbH = Math.max(10, (int) (trackH * (visibleBody / (double) content)));
-                int thumbY = bodyY + 2 + (int) Math.round((trackH - thumbH) * (scroll.get() / maxScroll));
-                r.pill(x + width - 3, thumbY, 2, thumbH,
+                bar.layout(x + width - 4, 4, bodyY + 2, trackH, thumbH, maxScroll);
+                boolean held = bar.dragging() || (!ctx.hasCapture() && bar.over(mouseX, mouseY));
+                boolean hot = held || (mouseInBody && isHovered(mouseX, mouseY));
+                scrollbar.animateTo(hot ? 1 : 0.35);
+                int thumbY = bar.thumbY(scroll.get());
+                int bw = held ? 3 : 2;
+                r.pill(x + width - 1 - bw, thumbY, bw, thumbH,
                         ColorUtil.fade(Fx.flow(ctx.themes(), p, x + width, thumbY), scrollbar.get()));
+            } else {
+                bar.hide();
             }
         }
 
@@ -347,6 +355,13 @@ public class Panel extends UIComponent {
             }
             return true;
         }
+        if (button == MouseButton.LEFT && expand.get() > 0.95 && isOverBody(mouseX, mouseY)) {
+            double target = bar.press(mouseX, mouseY, scroll.get());
+            if (!Double.isNaN(target)) {
+                scrollTarget = target;
+                return true;
+            }
+        }
         if (isOverBody(mouseX, mouseY)) {
             if (expand.get() > 0.95) {
                 for (ModuleComponent m : shown) {
@@ -366,6 +381,7 @@ public class Panel extends UIComponent {
             state.placed = true;
             handled = true;
         }
+        if (button == MouseButton.LEFT) handled |= bar.release();
         for (ModuleComponent m : modules) handled |= m.mouseReleased(mouseX, mouseY, button);
         return handled;
     }
@@ -395,6 +411,7 @@ public class Panel extends UIComponent {
     public void onClose() {
         if (dragging) state.placed = true;
         dragging = false;
+        bar.release();
         saveState(); // before the children reset their transient state
         modules.forEach(ModuleComponent::onClose);
     }
