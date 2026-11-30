@@ -36,7 +36,7 @@ public final class DamageColors {
             String range = label(t);
             int def = t == DamageTiers.TOP ? ShinyColors.START | 0xFF000000 : DamageTiers.color(t);
             ColorSetting c = toggle.child(new ColorSetting("Damage Color " + range, "Colour of hits " + range, def, false)
-                    .withLabel(range));
+                    .noAutoRamp().withLabel(range));
             c.visibleWhen(() -> !useDefault.get());
             if (t == DamageTiers.TOP) c.setGradient(shinyGradient());
             colors[t - 1] = c;

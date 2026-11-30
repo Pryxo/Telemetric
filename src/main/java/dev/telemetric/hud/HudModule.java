@@ -444,7 +444,7 @@ public abstract class HudModule extends Module {
     }
 
     private static void collectGradients(List<Setting<?>> settings, List<ColorSetting> out) {
-        for (Setting<?> s : settings) if (s instanceof ColorSetting cs && cs.isGradient()) out.add(cs);
+        for (Setting<?> s : settings) if (s instanceof ColorSetting cs && cs.isGradient() && cs.autoRamp()) out.add(cs);
     }
 
     /** Colour settings of other modules whose colours this element draws (e.g. the Ready Alerts cue colours). */

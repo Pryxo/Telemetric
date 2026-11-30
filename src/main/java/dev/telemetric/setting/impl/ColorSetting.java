@@ -49,6 +49,21 @@ public class ColorSetting extends Setting<Integer> implements ColorRamp {
         return this;
     }
 
+    private boolean autoRamp = true;
+
+    /**
+     * Keeps this colour out of a HUD element's automatic gradient text (colours the module paints itself, e.g. the
+     * damage tiers): otherwise any text that happens to share the gradient's start colour is redrawn in it.
+     */
+    public ColorSetting noAutoRamp() {
+        autoRamp = false;
+        return this;
+    }
+
+    public boolean autoRamp() {
+        return autoRamp;
+    }
+
     public boolean allowsAlpha() {
         return allowAlpha;
     }

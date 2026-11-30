@@ -38,6 +38,8 @@ public final class ModPaths {
     public static final Path TRACKING = SAVED.resolve("tracking");
     /** Server Pack Cache: the last Telos server packs (id, url, SHA-1, vanilla cache file) + the module flags. */
     public static final Path SERVER_PACKS = SAVED.resolve("server-packs.json");
+    /** Party chat key pair (X25519, private key included): keep it private; deleting it makes a new one. */
+    public static final Path PARTY_CHAT_KEY = SAVED.resolve("party-chat-key.txt");
 
     public static final Path CUSTOM = ROOT.resolve("custom");
     public static final Path BAGS = CUSTOM.resolve("bags");

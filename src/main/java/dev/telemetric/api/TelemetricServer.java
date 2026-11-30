@@ -65,7 +65,7 @@ public final class TelemetricServer {
     private static long openedAt;
     private static boolean connecting, watching;
     /** Account the open socket said {@code hello} as. */
-    private static String helloUuid;
+    private static volatile String helloUuid;
     /** Sends on one socket must not overlap (the JDK refuses a send while the last one is pending), so they chain. */
     private static final Object SEND_LOCK = new Object();
     private static CompletableFuture<?> lastSend = CompletableFuture.completedFuture(null);
@@ -98,6 +98,17 @@ public final class TelemetricServer {
     }
 
     /** True once the server has answered {@code hello} and the socket is still open. */
+    /** Lower-case dashed UUID of the account the link said {@code hello} as, or null. */
+    static String selfUuid() {
+        String u = helloUuid;
+        if (u == null) return null;
+        try {
+            return java.util.UUID.fromString(u).toString();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     public static boolean connected() {
         return welcomed && socket != null;
     }

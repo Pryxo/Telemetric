@@ -51,9 +51,9 @@ import java.util.Map;
 public final class PityCounterHud extends LinesHudModule {
 
     /** Goes after the name of a drop that comes from a named mob instead of the boss (the wiki's footnote mark). */
-    static final String MOB_MARK = "**";
+    public static final String MOB_MARK = "**";
     /** Goes after the name of a drop whose pity comes from completing a puzzle yourself instead of the boss kill. */
-    static final String PUZZLE_MARK = "^";
+    public static final String PUZZLE_MARK = "^";
     private static final long CONTEXT_MS = 500, RESET_CONFIRM_MS = 4000;
 
     private final NumberSetting bossRange = add(new NumberSetting("Boss Range",
@@ -257,7 +257,7 @@ public final class PityCounterHud extends LinesHudModule {
      * The non-shiny pity drops of these bosses, plus the drops of the dungeon's named mobs ({@link Drop#isMobDrop},
      * e.g. Wild Wisps from Dyerftum Overlord) and puzzles ({@link Drop#isPuzzleDrop}), each once, in table order.
      */
-    private static List<Drop> merged(List<BossLoot> bosses) {
+    public static List<Drop> merged(List<BossLoot> bosses) {
         Map<String, Drop> out = new LinkedHashMap<>();
         for (BossLoot b : bosses) {
             List<Drop> pity = b.pityDrops();
@@ -356,7 +356,7 @@ public final class PityCounterHud extends LinesHudModule {
         return d.model().isEmpty() ? null : new HudIcon.Item(d.model());
     }
 
-    private static int rarityColor(Drop d) {
+    public static int rarityColor(Drop d) {
         return rarityColor(groupKey(d));
     }
 
@@ -414,13 +414,13 @@ public final class PityCounterHud extends LinesHudModule {
     }
 
     /** The rarity's chat icon from {@code rarities.json} ({@code glyph}, in the server pack's default font), or "" if none. */
-    private static String rarityGlyph(Drop d) {
+    public static String rarityGlyph(Drop d) {
         TelosData.Rarity r = TelosData.RARITIES.get().any(d.shiny() ? "shiny" : groupKey(d));
         return r == null || r.glyph() == null ? "" : r.glyph();
     }
 
     /** The loot group label ("Bloodshot", "Companion"). */
-    private static String groupLabel(Drop d) {
+    public static String groupLabel(Drop d) {
         String key = groupKey(d);
         TelosData.Rarity r = TelosData.RARITIES.get().any(key);
         if (r != null) return r.label();

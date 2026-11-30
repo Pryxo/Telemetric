@@ -249,6 +249,7 @@ public final class PartyClient {
             sentInGame = null; // a new socket starts as "not on Telos" on the server
         }
         sendPresence();
+        if (partySupported) PartyChat.onWelcome();
     }
 
     /** The link dropped. */
@@ -299,6 +300,7 @@ public final class PartyClient {
         party = null;
         statuses = Map.of();
         invites = List.of();
+        PartyChat.onReset();
         for (CompletableFuture<Integer> f : PENDING.values()) f.complete(NOT_CONNECTED);
         PENDING.clear();
         Listener l = listener;
@@ -324,6 +326,8 @@ public final class PartyClient {
                     Listener l = listener;
                     if (l != null) l.onSummon(s);
                 }
+                case PartyChat.KEYS -> PartyChat.onKeys(b);
+                case PartyChat.CHATS -> PartyChat.onChats(b);
                 default -> { } // unknown frames are ignored
             }
         } catch (BufferUnderflowException | IllegalArgumentException e) {
@@ -450,6 +454,21 @@ public final class PartyClient {
         return f;
     }
 
+    /** Party chat: {@code blob} is already encrypted ({@link PartyChat}). */
+    static CompletableFuture<Integer> sendChat(byte[] blob) {
+        if (!TelemetricServer.connected()) return CompletableFuture.completedFuture(NOT_CONNECTED);
+        if (!supported) return CompletableFuture.completedFuture(UNSUPPORTED);
+        int req = NEXT_REQ.updateAndGet(v -> (v + 1) & 0xFFFF);
+        ByteBuffer b = ByteBuffer.allocate(3 + blob.length);
+        b.put(PartyChat.CHAT).putShort((short) req).put(blob);
+        CompletableFuture<Integer> f = new CompletableFuture<Integer>()
+                .completeOnTimeout(TIMEOUT, REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        PENDING.put(req, f);
+        f.whenComplete((v, e) -> PENDING.remove(req, f));
+        if (!TelemetricServer.sendBinary(b.array())) f.complete(NOT_CONNECTED);
+        return f;
+    }
+
     private static byte[] finish(ByteBuffer b) {
         byte[] out = new byte[b.position()];
         b.flip().get(out);
@@ -487,6 +506,10 @@ public final class PartyClient {
 
     private static String uuid(ByteBuffer b) {
         return new UUID(b.getLong(), b.getLong()).toString().toLowerCase(Locale.ROOT);
+    }
+
+    static String readUuid(ByteBuffer b) {
+        return uuid(b);
     }
 
     private static String str(ByteBuffer b) {

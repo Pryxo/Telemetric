@@ -93,6 +93,85 @@ public final class ChatAdapter {
         });
     }
 
+    /** Smallest gap between table columns (px). From 12 px on, normal + bold spaces can make any width exactly. */
+    private static final int TABLE_GAP = 12;
+
+    /**
+     * One message: {@code head}, then one line per row with its cells in columns (each column starts after the widest
+     * cell before it + a gap, padded with spaces measured in the chat font), then {@code tail} (may be null). Column
+     * {@code wrapColumn} (and the ones after it; -1 = none) goes on its own line below each row, starting under the
+     * second column, when the row would not fit in the chat width.
+     * Safe from any thread.
+     */
+    public static void postTable(ChatText head, List<List<ChatText>> rows, ChatText tail, int wrapColumn) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.execute(() -> {
+            if (mc.gui == null) return;
+            int cols = 0;
+            for (List<ChatText> r : rows) cols = Math.max(cols, r.size());
+            List<List<Component>> cells = new ArrayList<>();
+            int[] max = new int[cols];
+            for (List<ChatText> r : rows) {
+                List<Component> line = new ArrayList<>();
+                for (int c = 0; c < cols; c++) {
+                    Component comp = c < r.size() && r.get(c) != null ? toComponent(r.get(c)) : Component.empty();
+                    line.add(comp);
+                    max[c] = Math.max(max[c], mc.font.width(comp));
+                }
+                cells.add(line);
+            }
+            int[] start = new int[cols];
+            for (int c = 1; c < cols; c++) start[c] = start[c - 1] + max[c - 1] + (max[c - 1] > 0 ? TABLE_GAP : 0);
+            boolean wrap = wrapColumn >= 1 && wrapColumn < cols && start[cols - 1] + max[cols - 1] > chatWidth(mc);
+            MutableComponent out = Component.empty().append(toComponent(head));
+            for (List<Component> line : cells) {
+                out.append("\n");
+                int x = 0;
+                boolean wrapped = false;
+                for (int c = 0; c < cols; c++) {
+                    Component comp = line.get(c);
+                    int w = mc.font.width(comp);
+                    if (w == 0) continue;
+                    if (wrap && c >= wrapColumn && !wrapped) {
+                        out.append("\n");
+                        x = 0;
+                        wrapped = true;
+                    }
+                    int target = wrapped ? start[1] + start[c] - start[wrapColumn] : start[c];
+                    out.append(pad(mc, target - x));
+                    out.append(comp);
+                    x = target + w;
+                }
+            }
+            if (tail != null && !tail.isEmpty()) out.append("\n").append(toComponent(tail));
+            ChatText.Tag tag = head.tag();
+            if (tag == null) mc.gui.getChat().addClientSystemMessage(out);
+            else mc.gui.getChat().addPlayerMessage(out, null,
+                    new GuiMessageTag(tag.rgb(), null, tag.text() == null ? null : toComponent(tag.text()), tag.logTag()));
+        });
+    }
+
+    /** Spaces as close to {@code px} wide as possible without going over: normal ones plus bold ones (1 px wider). */
+    private static Component pad(Minecraft mc, int px) {
+        if (px <= 0) return Component.empty();
+        int s = Math.max(1, mc.font.width(" "));
+        int b = Math.max(1, mc.font.width(Component.literal(" ").withStyle(Style.EMPTY.withBold(true))));
+        int bestN = px / s, bestB = 0, bestW = bestN * s;
+        if (b != s) {
+            for (int nb = 1; nb <= s && nb * b <= px; nb++) {
+                int nn = (px - nb * b) / s, w = nn * s + nb * b;
+                if (w > bestW) {
+                    bestW = w;
+                    bestN = nn;
+                    bestB = nb;
+                }
+            }
+        }
+        MutableComponent out = Component.literal(" ".repeat(bestN));
+        if (bestB > 0) out.append(Component.literal(" ".repeat(bestB)).withStyle(Style.EMPTY.withBold(true)));
+        return out;
+    }
+
     /** Wrap width in unscaled chat pixels, at the current chat scale and width. */
     private static int chatWidth(Minecraft mc) {
         double scale = Math.max(0.01, mc.options.chatScale().get());

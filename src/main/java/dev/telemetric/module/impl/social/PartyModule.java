@@ -1,5 +1,6 @@
 package dev.telemetric.module.impl.social;
 
+import dev.telemetric.api.PartyChat;
 import dev.telemetric.api.PartyClient;
 import dev.telemetric.api.PartyClient.Event;
 import dev.telemetric.api.PartyClient.Invite;
@@ -9,6 +10,7 @@ import dev.telemetric.api.PartyClient.Summon;
 import dev.telemetric.chat.ChatLink;
 import dev.telemetric.chat.ChatStyle;
 import dev.telemetric.chat.ChatText;
+import dev.telemetric.config.ModPaths;
 import dev.telemetric.data.TelosData;
 import dev.telemetric.dungeon.Point;
 import dev.telemetric.game.BossStageAdapter;
@@ -70,6 +72,8 @@ public class PartyModule extends Module {
             "Also send your coordinates (distance in the Party HUD)", true));
     private final BooleanSetting allowInvites = add(new BooleanSetting("Allow Invites",
             "Show party invites; off declines them quietly", true));
+    private final BooleanSetting partyChat = add(new BooleanSetting("Party Chat",
+            "End-to-end encrypted chat with your party: type in the Party chat tab or use /tmpc <message>", true));
     private final BooleanSetting notices = add(new BooleanSetting("Party Notices",
             "Chat line when someone joins, leaves, goes offline or gets promoted", true));
     private final BooleanSetting askNearBoss = add(new BooleanSetting("Ask Near Boss",
@@ -97,6 +101,7 @@ public class PartyModule extends Module {
     public PartyModule() {
         super("Party", "Party with other Telemetric players: summon, shared HP / location, invites", Category.SOCIAL);
         PartyClient.setListener(new Listener());
+        PartyChat.init(ModPaths.PARTY_CHAT_KEY, new ChatListener());
     }
 
     @Override
@@ -302,6 +307,62 @@ public class PartyModule extends Module {
         }
         List<String> bars = dev.telemetric.game.BossBarAdapter.knownBosses();
         return bars.isEmpty() ? null : bars.getFirst();
+    }
+
+    // ---- party chat ----
+
+    /** Party name gradient and chat-side bar of party chat lines (plain text {@code Party › Name: text}). */
+    private static final int[] PARTY_GRADIENT = {0xE6C2FF, 0xC084FC, 0x9333EA};
+    private static final ChatText.Tag PARTY_TAG = new ChatText.Tag(0xC084FC,
+            ChatText.of().add("Party chat · end-to-end encrypted", ChatStyle.TEXT), "Party");
+
+    /** Sends {@code text} to your party. Problems are told through {@code reply}. Any thread. */
+    public void sendChat(String text, Consumer<String> reply) {
+        if (!isEnabled() || !partyChat.get()) {
+            reply.accept("Party Chat is off (Social → Party → Party Chat).");
+            return;
+        }
+        if (text == null || text.isBlank()) return;
+        if (!PartyClient.available()) {
+            reply.accept(PartyClient.message(dev.telemetric.api.TelemetricServer.connected()
+                    ? PartyClient.UNSUPPORTED : PartyClient.NOT_CONNECTED));
+            return;
+        }
+        if (PartyClient.party() == null) {
+            reply.accept("You are not in a party. §f/tmpi <player>§7 invites someone.");
+            return;
+        }
+        PartyChat.send(text).thenAccept(code -> {
+            if (code == PartyClient.OK) {
+                if (PartyChat.readers() < 2 && PartyClient.party() != null && PartyClient.party().members().size() > 1) {
+                    reply.accept("Nobody else in your party can read party chat yet (they need the newest Telemetric).");
+                }
+            } else if (code == PartyClient.COOLDOWN) {
+                reply.accept("Slow down: one party message every half second.");
+            } else {
+                reply.accept(PartyClient.message(code));
+            }
+        });
+    }
+
+    private final class ChatListener implements PartyChat.Listener {
+        @Override
+        public void onMessage(PartyChat.Message m) {
+            if (!isEnabled() || !partyChat.get()) return;
+            ChatText line = ChatStyle.gradient(ChatText.of(), "Party", PARTY_GRADIENT, ChatText.BOLD)
+                    .add(" › ", ChatStyle.SEPARATOR, ChatText.BOLD)
+                    .add(m.fromName(), m.mine() ? ChatText.GRAY : 0xD8B4FE)
+                    .add(": ", ChatStyle.SEPARATOR)
+                    .add(m.text(), ChatText.WHITE);
+            ChatAdapter.post(line.tag(PARTY_TAG));
+        }
+
+        @Override
+        public void onKeyChanged(String name) {
+            if (!isEnabled() || !partyChat.get()) return;
+            post("§f" + name + "§7's party chat key changed (new install?). If they didn't reinstall, the server may be"
+                    + " listening in.");
+        }
     }
 
     // ---- chat ----

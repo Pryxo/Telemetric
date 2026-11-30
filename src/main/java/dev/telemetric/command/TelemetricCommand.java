@@ -37,6 +37,7 @@ import java.util.function.Consumer;
  *       of are offered (Tab) and accepted.</li>
  *   <li>{@code /telemetric status clear} removes it.</li>
  *   <li>{@code /telemetric status refresh} loads the status list again (it's loaded once on start).</li>
+ *   <li>{@code /telemetric pity <boss|dungeon>}: chance, pity and shiny pity of each drop, see {@link PityCommand}.</li>
  *   <li>{@code /telemetric party …}: parties, see {@link PartyCommand}.</li>
  * </ul>
  */
@@ -65,7 +66,9 @@ public final class TelemetricCommand {
         ClientCommandAdapter.own(ROOT, "status refresh", TelemetricCommand::statusRefresh);
         ClientCommandAdapter.ownArg(ROOT, "status set", "status",
                 () -> HeadStatusApi.cachedTop25().values(), TelemetricCommand::statusSet);
+        PityCommand.register(ROOT);
         PartyCommand.register(ROOT);
+        PartyCommand.registerShortcuts();
         ClientCommandAdapter.alias(ROOT, ALIAS);
     }
 
@@ -85,6 +88,7 @@ public final class TelemetricCommand {
         reply.accept(line("/tm coords", "Shows your coordinates and location"));
         reply.accept(line("/tm version", "Shows the mod version"));
         reply.accept(line("/tm update-cache", "Downloads and reloads all shared data"));
+        reply.accept(line("/tm pity <boss>", "Pity, drop and shiny chances of a boss or dungeon"));
         statusLines(reply);
         reply.accept(line("/tm party help", "Party commands (invite, summon, …)"));
     }

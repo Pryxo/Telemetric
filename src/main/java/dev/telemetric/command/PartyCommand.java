@@ -28,6 +28,8 @@ import java.util.function.Consumer;
  *   <li>{@code party create | leave | disband | summon}.</li>
  *   <li>{@code party invite <player>} (creates the party if you have none), {@code party accept | decline [leader]}.</li>
  *   <li>{@code party kick | transfer <member>}, {@code party allow | deny <member> <invite|kick|summon|all>}.</li>
+ *   <li>{@code party chat <message>}: end-to-end encrypted party chat.</li>
+ *   <li>Shortcuts (own roots, see {@link #registerShortcuts}): {@code /tmp}, {@code /tmpi}, {@code /tmpa}, {@code /tmpk}, {@code /tmpl}, {@code /tmpc}.</li>
  * </ul>
  */
 final class PartyCommand {
@@ -45,20 +47,47 @@ final class PartyCommand {
         ClientCommandAdapter.own(root, "party leave", r -> reply(PartyClient.leave(), r, null));
         ClientCommandAdapter.own(root, "party disband", r -> reply(PartyClient.disband(), r, null));
         ClientCommandAdapter.own(root, "party summon", r -> Telemetric.get().modules().get(PartyModule.class).summon(r));
-        ClientCommandAdapter.ownArg(root, "party invite", "player", PartyCommand::invitable, (name, r) ->
-                reply(PartyClient.invite(name), r, "Invited §f" + name + "§7 (60 s to accept)."));
+        ClientCommandAdapter.ownArg(root, "party invite", "player", PartyCommand::invitable, PartyCommand::invite);
+        ClientCommandAdapter.ownArg(root, "party chat", "message", () -> List.of(), PartyCommand::chat);
         ClientCommandAdapter.own(root, "party accept", r -> answer("", true, r));
         ClientCommandAdapter.own(root, "party decline", r -> answer("", false, r));
         ClientCommandAdapter.ownArg(root, "party accept", "leader", PartyCommand::inviters, (n, r) -> answer(n, true, r));
         ClientCommandAdapter.ownArg(root, "party decline", "leader", PartyCommand::inviters, (n, r) -> answer(n, false, r));
-        ClientCommandAdapter.ownArg(root, "party kick", "member", PartyCommand::others, (n, r) ->
-                withMember(n, r, m -> reply(PartyClient.kick(m.uuid()), r, "Kicked §f" + m.name() + "§7.")));
+        ClientCommandAdapter.ownArg(root, "party kick", "member", PartyCommand::others, PartyCommand::kick);
         ClientCommandAdapter.ownArg(root, "party transfer", "member", PartyCommand::others, (n, r) ->
                 withMember(n, r, m -> reply(PartyClient.transfer(m.uuid()), r, null)));
         ClientCommandAdapter.ownArgTyped(root, "party allow", "member permission", PartyCommand::permSuggestions,
                 (arg, r) -> perm(arg, true, r));
         ClientCommandAdapter.ownArgTyped(root, "party deny", "member permission", PartyCommand::permSuggestions,
                 (arg, r) -> perm(arg, false, r));
+    }
+
+    /**
+     * Short roots for the most used party actions: {@code /tmp} (show), {@code /tmpi <player>} (invite),
+     * {@code /tmpa [leader]} (accept), {@code /tmpk <member>} (kick), {@code /tmpl} (leave), {@code /tmpc <message>}
+     * (party chat). Same handlers as
+     * {@code /tm party …}.
+     */
+    static void registerShortcuts() {
+        ClientCommandAdapter.own("tmp", "", PartyCommand::info);
+        ClientCommandAdapter.ownArg("tmpi", "", "player", PartyCommand::invitable, PartyCommand::invite);
+        ClientCommandAdapter.own("tmpa", "", r -> answer("", true, r));
+        ClientCommandAdapter.ownArg("tmpa", "", "leader", PartyCommand::inviters, (n, r) -> answer(n, true, r));
+        ClientCommandAdapter.ownArg("tmpk", "", "member", PartyCommand::others, PartyCommand::kick);
+        ClientCommandAdapter.own("tmpl", "", r -> reply(PartyClient.leave(), r, null));
+        ClientCommandAdapter.ownArg("tmpc", "", "message", () -> List.of(), PartyCommand::chat);
+    }
+
+    private static void chat(String text, Consumer<String> r) {
+        Telemetric.get().modules().get(PartyModule.class).sendChat(text, r);
+    }
+
+    private static void invite(String name, Consumer<String> r) {
+        reply(PartyClient.invite(name), r, "Invited §f" + name + "§7 (60 s to accept).");
+    }
+
+    private static void kick(String name, Consumer<String> r) {
+        withMember(name, r, m -> reply(PartyClient.kick(m.uuid()), r, "Kicked §f" + m.name() + "§7."));
     }
 
     private static String line(String command, String description) {
@@ -75,6 +104,8 @@ final class PartyCommand {
         reply.accept(line("/tm party transfer <member>", "Makes a member the leader"));
         reply.accept(line("/tm party allow§8|§6deny <member> <perm>", "invite, kick, summon or all"));
         reply.accept(line("/tm party disband", "Ends the party (leader)"));
+        reply.accept(line("/tm party chat <message>", "Encrypted party chat (or the Party chat tab)"));
+        reply.accept(line("/tmp§8, §6/tmpi§8, §6/tmpa§8, §6/tmpk§8, §6/tmpl§8, §6/tmpc", "Shortcuts: show, invite, accept, kick, leave, chat"));
     }
 
     private static void help(Consumer<String> reply) {

@@ -1,12 +1,15 @@
 package dev.telemetric.module.impl.social;
 
+import dev.telemetric.Telemetric;
 import dev.telemetric.chat.Callouts;
 import dev.telemetric.chat.ChatBus;
 import dev.telemetric.chat.ChatChannels;
 import dev.telemetric.chat.ChatPattern;
+import dev.telemetric.chat.ChatStyle;
 import dev.telemetric.chat.ChatTabs;
 import dev.telemetric.chat.ChatView;
 import dev.telemetric.data.TelosData;
+import dev.telemetric.game.ChatAdapter;
 import dev.telemetric.game.ChatHudAdapter;
 import dev.telemetric.game.ClientCommandAdapter;
 import dev.telemetric.game.PlayerAdapter;
@@ -208,6 +211,10 @@ public class ChatModule extends Module implements ChatView {
     /** {@code ui/chat/ChatScreenHooks}: a message typed in the chat box. Returns true if it was handled (queued). */
     public boolean onTyped(String message) {
         if (!isEnabled() || message.startsWith("/")) return false;
+        if (tabs.isPartyTab(tabs.active())) { // Party tab: encrypted party chat through the Telemetric server
+            Telemetric.get().modules().get(PartyModule.class).sendChat(message, line -> ChatAdapter.post(ChatStyle.reply(line)));
+            return true;
+        }
         long now = now();
         if (channels.isBusy()) { // a queued send is switching modes, so send this in the mode you typed it in
             channels.enqueue(channels.typingMode(), message);

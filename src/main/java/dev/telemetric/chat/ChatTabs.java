@@ -121,6 +121,15 @@ public final class ChatTabs {
         return shown.get(Math.floorMod(i + step, n));
     }
 
+    /** True if {@code tab} is the Telemetric party chat tab: what you type there goes to your party, not the server. */
+    public boolean isPartyTab(String tab) {
+        ChatRules.Tab t = TelosData.CHAT.get().tab(tab);
+        return t != null && PARTY.equals(t.category());
+    }
+
+    /** Category of party chat lines ({@code Party › Name: text}, posted by the Party module). */
+    public static final String PARTY = "party";
+
     /** The server chat mode the open tab sends in ({@code guild} …), or "" if it has none (All, Callouts, …). */
     public String channelOf(String tab) {
         ChatRules.Tab t = TelosData.CHAT.get().tab(tab);
