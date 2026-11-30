@@ -28,6 +28,7 @@
 		"GuiAccessor",
 		"GuiGraphicsExtractorAccessor",
 		"HotbarSlotMixin",
+		"KeyMappingMixin",
 		"HumanoidMobRendererMixin",
 		"ItemModelResolverMixin",
 		"LightmapMixin",

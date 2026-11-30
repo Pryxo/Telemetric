@@ -12,10 +12,14 @@ import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Render2D;
 import dev.telemetric.ui.theme.Theme;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * A key binder. Left-click starts listening (and takes keyboard focus), and the next key press or mouse button
- * (middle, side buttons, …) binds it. Left-clicking the chip again or pressing Esc cancels, Backspace/Delete unbinds,
- * and right-click unbinds directly.
+ * A key binder. Left-click starts listening (and takes keyboard focus). Hold any keys / mouse buttons (middle, side
+ * buttons, …) and the bind is set when the first of them is released: every key held then becomes the combo, the last
+ * one pressed is the main key (e.g. hold Mouse 5, press 1, release → "Mouse 5 + 1"). Left-clicking the chip again or
+ * pressing Esc cancels, Backspace/Delete (as the first key) unbinds, and right-click unbinds directly.
  */
 public class KeybindComponent extends SettingComponent<KeybindSetting> {
 
@@ -27,8 +31,47 @@ public class KeybindComponent extends SettingComponent<KeybindSetting> {
         this.chipWidth = new Animation(Durations.MICRO, Easing.OUT_CUBIC, 24);
     }
 
+    /** Keys/buttons pressed while listening, in press order. */
+    private final List<Integer> recorded = new ArrayList<>();
+
     private boolean listening() {
         return ctx.isFocused(this);
+    }
+
+    private void record(int code) {
+        recorded.remove((Integer) code);
+        recorded.add(code);
+    }
+
+    /** Polled each frame: once any recorded key is released, bind everything recorded so far. */
+    private void pollRelease() {
+        if (!listening()) {
+            recorded.clear();
+            return;
+        }
+        if (recorded.isEmpty()) return;
+        for (int code : recorded) {
+            if (!InputUtil.isKeyDown(code)) {
+                commit();
+                return;
+            }
+        }
+    }
+
+    private void commit() {
+        int main = recorded.get(recorded.size() - 1);
+        int[] mods = new int[recorded.size() - 1];
+        for (int i = 0; i < mods.length; i++) mods[i] = recorded.get(i);
+        setting.bind(main, mods);
+        recorded.clear();
+        ctx.clearFocus();
+    }
+
+    private String liveLabel() {
+        if (recorded.isEmpty()) return "...";
+        StringBuilder sb = new StringBuilder();
+        for (int code : recorded) sb.append(sb.isEmpty() ? "" : " + ").append(InputUtil.keyName(code));
+        return sb.append(" ...").toString();
     }
 
     @Override
@@ -38,10 +81,11 @@ public class KeybindComponent extends SettingComponent<KeybindSetting> {
 
     @Override
     protected void renderContent(Render2D r, int mouseX, int mouseY, float delta, Theme p) {
+        pollRelease();
         boolean listening = listening();
         listen.animateTo(listening ? 1 : 0);
 
-        String label = listening ? "..." : setting.keyName();
+        String label = listening ? liveLabel() : setting.keyName();
         chipWidth.animateTo(r.textWidth(label) + 8);
         int cw = (int) Math.round(chipWidth.get());
         int cx = right() - cw, cy = y + 2, ch = Layout.SETTING_HEIGHT - 4;
@@ -56,18 +100,18 @@ public class KeybindComponent extends SettingComponent<KeybindSetting> {
         r.textCentered(label, cx + cw / 2, labelY(), textColor);
     }
 
-    /** While listening, any mouse button except left and right binds, wherever the mouse is. */
+    /** While listening, any mouse button except left and right is recorded, wherever the mouse is. */
     @Override
     public boolean focusedMouseButton(int button) {
         if (!listening() || button == MouseButton.LEFT || button == MouseButton.RIGHT) return false;
-        setting.set(InputUtil.mouseCode(button));
-        ctx.clearFocus();
+        record(InputUtil.mouseCode(button));
         return true;
     }
 
     @Override
     protected boolean onClick(double mouseX, double mouseY, int button) {
         if (button == MouseButton.LEFT) {
+            recorded.clear();
             if (listening()) ctx.clearFocus();
             else ctx.focus(this);
             return true;
@@ -83,9 +127,13 @@ public class KeybindComponent extends SettingComponent<KeybindSetting> {
     @Override
     public boolean keyPressed(int key, int scancode, int modifiers) {
         if (!listening()) return false;
-        if (key == InputUtil.KEY_BACKSPACE || key == InputUtil.KEY_DELETE) setting.unbind();
-        else if (key != InputUtil.KEY_ESCAPE) setting.set(key);
-        ctx.clearFocus();
+        if (key == InputUtil.KEY_ESCAPE || (recorded.isEmpty() && (key == InputUtil.KEY_BACKSPACE || key == InputUtil.KEY_DELETE))) {
+            if (key != InputUtil.KEY_ESCAPE) setting.unbind();
+            recorded.clear();
+            ctx.clearFocus();
+            return true;
+        }
+        record(key);
         return true;
     }
 }

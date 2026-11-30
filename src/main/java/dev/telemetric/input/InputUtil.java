@@ -66,12 +66,27 @@ public final class InputUtil {
         return key >= MOUSE_OFFSET;
     }
 
-    /** True while the key or mouse button behind a bind code is held. */
+    /** Mouse buttons held according to press/release events ({@code MouseHandlerMixin}), bit per button. */
+    private static long heldMouse;
+
+    /** Fed by every mouse button event, in game and in screens. */
+    public static void onMouseButton(int button, boolean down) {
+        if (button < 0 || button >= 64) return;
+        if (down) heldMouse |= 1L << button;
+        else heldMouse &= ~(1L << button);
+    }
+
+    /**
+     * True while the key or mouse button behind a bind code is held. Mouse buttons use the press/release events:
+     * polling GLFW misses side buttons on some mice/drivers.
+     */
     public static boolean isKeyDown(int key) {
         if (key < 0) return false;
         Minecraft mc = Minecraft.getInstance();
         if (isMouseCode(key)) {
-            return GLFW.glfwGetMouseButton(mc.getWindow().handle(), key - MOUSE_OFFSET) == GLFW.GLFW_PRESS;
+            int b = key - MOUSE_OFFSET;
+            if (b < 64 && (heldMouse & (1L << b)) != 0) return true;
+            return GLFW.glfwGetMouseButton(mc.getWindow().handle(), b) == GLFW.GLFW_PRESS;
         }
         return InputConstants.isKeyDown(mc.getWindow(), key);
     }

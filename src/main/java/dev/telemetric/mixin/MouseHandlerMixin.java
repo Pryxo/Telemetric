@@ -5,6 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import dev.telemetric.game.CursorAdapter;
+import dev.telemetric.input.InputUtil;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.MouseHandler;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Keep Cursor: vanilla moves the cursor to the window centre whenever the mouse is grabbed (screen closed) or released
+ * Also tracks held mouse buttons for key combos ({@link InputUtil#onMouseButton}).
+ * <p>Keep Cursor: vanilla moves the cursor to the window centre whenever the mouse is grabbed (screen closed) or released
  * (screen opened). With Keep Cursor on, neither happens: the cursor is hidden and shown again in place, so going from
  * one container to the next (server close + reopen) leaves it where it was. Camera turning is unaffected — vanilla
  * sets {@code ignoreFirstMove} on grab. See {@link CursorAdapter}.
@@ -48,5 +51,11 @@ public abstract class MouseHandlerMixin {
         ypos = telemetric$y;
         GLFW.glfwSetInputMode(window.handle(), GLFW.GLFW_CURSOR, mode);
         if (mode == InputConstants.CURSOR_NORMAL) GLFW.glfwSetCursorPos(window.handle(), xpos, ypos);
+    }
+
+    /** Key combos: remember which mouse buttons are held (GLFW polling misses side buttons on some mice). */
+    @Inject(method = "onButton", at = @At("HEAD"))
+    private void telemetric$trackButton(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
+        InputUtil.onMouseButton(info.button(), action != GLFW.GLFW_RELEASE);
     }
 }

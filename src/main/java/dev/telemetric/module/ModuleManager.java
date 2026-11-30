@@ -19,6 +19,7 @@ import dev.telemetric.module.impl.dungeon.WayfinderModule;
 import dev.telemetric.module.impl.hud.DpsLogHud;
 import dev.telemetric.module.impl.hud.DpsMeterHud;
 import dev.telemetric.module.impl.hud.DungeonInfoHud;
+import dev.telemetric.module.impl.hud.BossStageHud;
 import dev.telemetric.module.impl.hud.TabStatsHud;
 import dev.telemetric.module.impl.hud.TabRealPercentModule;
 import dev.telemetric.module.impl.hud.PerformanceHud;
@@ -155,6 +156,7 @@ public final class ModuleManager {
         register(new DpsMeterHud());
         register(new DpsLogHud());
         register(new DungeonInfoHud());
+        register(new BossStageHud());
         register(new PityCounterHud());
         register(new LifetimeStatsHud());
         register(new SessionStatsHud());
