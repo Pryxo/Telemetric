@@ -30,6 +30,9 @@ public class KeybindsModule extends Module {
 
     // Settings render in registration order, so each group is added right before its own keys.
     {
+        GroupSetting general = add(new GroupSetting("General", "General commands"));
+        command(general, "Teleport to Spawn", "spawn", KeybindSetting.NONE);
+
         GroupSetting menus = add(new GroupSetting("Menus", "Open Telos menus"));
         command(menus, "Bosses Menu", "bosses", KeybindSetting.NONE);
         command(menus, "Mounts Menu", "mounts", KeybindSetting.NONE);
@@ -47,7 +50,6 @@ public class KeybindsModule extends Module {
         GroupSetting supporter = add(new GroupSetting("Supporter", "Commands for supporter ranks"));
         command(supporter, "Stash", "stash", KeybindSetting.NONE);
         command(supporter, "Teleport to Centre", "centre", KeybindSetting.NONE);
-        command(supporter, "Teleport to Spawn", "spawn", KeybindSetting.NONE);
         command(supporter, "Auction House", "auction", KeybindSetting.NONE);
         command(supporter, "Guilds Menu", "guilds", KeybindSetting.NONE);
         command(supporter, "Reskin Menu", "reskin", KeybindSetting.NONE);

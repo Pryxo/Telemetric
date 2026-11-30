@@ -15,8 +15,8 @@ import java.util.List;
  * config/telemetric/
  *   README.txt         what lives where
  *   settings/          meta.json, layout.json, profiles/  (your module settings + GUI layout)
- *   saved/             things the mod records for you: stash.json, tracking/
- *   custom/            your own files: bags/ (custom bag pictures)
+ *   saved/             things the mod records for you: stash.json, tracking/, server-packs.json
+ *   custom/            your own files: bags/ (custom bag pictures), sound-editor/ (Sound Editor)
  *   data/overrides/    hand-placed copies of shared data tables (win over everything)
  *   data/cache/        downloaded shared data tables (safe to delete)
  * </pre>
@@ -30,14 +30,20 @@ public final class ModPaths {
     public static final Path PROFILES = SETTINGS.resolve("profiles");
     public static final Path META = SETTINGS.resolve("meta.json");
     public static final Path LAYOUT = SETTINGS.resolve("layout.json");
+    /** {@code <profile>@<time>.json}: a profile as it was before the first save of a session (last few kept). */
+    public static final Path PROFILE_BACKUPS = SETTINGS.resolve("backups");
 
     public static final Path SAVED = ROOT.resolve("saved");
     public static final Path STASH = SAVED.resolve("stash.json");
     public static final Path TRACKING = SAVED.resolve("tracking");
+    /** Server Pack Cache: the last Telos server packs (id, url, SHA-1, vanilla cache file) + the module flags. */
+    public static final Path SERVER_PACKS = SAVED.resolve("server-packs.json");
 
     public static final Path CUSTOM = ROOT.resolve("custom");
     public static final Path BAGS = CUSTOM.resolve("bags");
     public static final Path SOUNDS = CUSTOM.resolve("sounds");
+    /** Sound Editor: {@code edits.json} + {@code files/} (the audio files you picked or imported). */
+    public static final Path SOUND_EDITOR = CUSTOM.resolve("sound-editor");
 
     public static final Path DATA = ROOT.resolve("data");
     public static final Path DATA_OVERRIDES = DATA.resolve("overrides");
@@ -53,11 +59,14 @@ public final class ModPaths {
               profiles/        One JSON per config profile (Misc -> Config).
               meta.json        Active profile + auto-save flag.
               layout.json      ClickGUI panel positions, open sections, scroll.
+              backups/         Each profile as it was before a session's first save (last 5).
+                               To restore one: close the game, copy it to profiles/<name>.json.
             saved/             Things the mod records for you.
               stash.json       Stash Overlay contents.
               tracking/        Pity counters, lifetime loot (one file per account).
             custom/            Your own files.
               bags/            Custom bag pictures.
+              sound-editor/    Sound Editor: edits.json + files/ (your replacement sounds).
             data/
               overrides/       Put a shared data table here to override it locally.
               cache/           Downloaded shared data tables (safe to delete).

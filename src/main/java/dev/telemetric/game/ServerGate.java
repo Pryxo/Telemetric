@@ -30,13 +30,18 @@ public final class ServerGate {
     private static String lastIp;
     private static boolean lastResult;
 
+    private static String host(String address) {
+        String host = address.trim().toLowerCase(Locale.ROOT);
+        int colon = host.lastIndexOf(':');
+        if (colon >= 0 && host.indexOf(':') == colon) host = host.substring(0, colon);
+        if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        return host;
+    }
+
     /** True if {@code address} (host, optional {@code :port}) has a {@code telosrealms} label before the TLD. */
     static boolean isTelosAddress(String address) {
         if (address == null) return false;
-        String host = address.trim().toLowerCase(Locale.ROOT);
-        int colon = host.lastIndexOf(':');
-        if (colon >= 0 && host.indexOf(':') == colon) host = host.substring(0, colon); // strip the port (not for IPv6)
-        if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        String host = host(address); // port (not for IPv6) and trailing dot stripped
         String[] labels = host.split("\\.");
         for (int i = 0; i < labels.length - 1; i++) {
             if (labels[i].equals("telosrealms")) return true;

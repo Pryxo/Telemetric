@@ -91,6 +91,7 @@ public final class ThemeModule extends Module {
     public final ColorSetting trackingColor = categoryColor(Category.INVENTORY, 0xFFF59E0B);
     public final ColorSetting statsColor = categoryColor(Category.STATS, 0xFFA855F7);
     public final ColorSetting socialColor = categoryColor(Category.SOCIAL, 0xFFEC4899);
+    public final ColorSetting testColor = categoryColor(Category.TEST, 0xFF84CC16);
     public final ColorSetting miscColor = categoryColor(Category.MISC, 0xFF14B8A6);
 
     public final EnumSetting<HeaderStyle> headerStyle = add(new EnumSetting<>(

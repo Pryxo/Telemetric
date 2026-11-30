@@ -1,6 +1,8 @@
 package dev.telemetric.module.impl.visual;
 
 import dev.telemetric.Telemetric;
+import dev.telemetric.api.PartyClient;
+import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.game.PlayerVisibilityAdapter;
 import dev.telemetric.module.Category;
 import dev.telemetric.module.Module;
@@ -18,6 +20,8 @@ public final class HidePlayersModule extends Module {
 
     private final MultiChoiceSetting whitelist = add(new MultiChoiceSetting("Whitelist",
             "Players that stay visible (click a name to remove it)", List::of));
+    private final BooleanSetting showParty = add(new BooleanSetting("Show Party Members",
+            "Always show members of your Telemetric party", true));
     private final TextSetting addPlayer = add(new TextSetting("Add Player",
             "Type a username and press Enter to add it to the whitelist", "", 16)
             .filter(c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')
@@ -40,7 +44,12 @@ public final class HidePlayersModule extends Module {
     }
 
     private boolean hides(String username) {
-        return !whitelist.contains(username);
+        if (whitelist.contains(username)) return false;
+        if (showParty.get()) {
+            PartyClient.Party party = PartyClient.party();
+            if (party != null && party.member(username) != null) return false;
+        }
+        return true;
     }
 
     private void addToWhitelist(String name) {

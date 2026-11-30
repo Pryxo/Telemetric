@@ -60,6 +60,13 @@ public final class ShinyColors {
         return out;
     }
 
+    /**
+     * The moving shiny cycle as a ramp across a whole element (≈ 12 characters' worth of steps from start to end), for
+     * drawing code that colours by position instead of per character (world labels). One shared instance, so callers
+     * that compare ramps by identity see it as unchanged.
+     */
+    public static final dev.telemetric.setting.impl.ColorRamp RAMP = t -> 0xFF000000 | rgbAt(phase() + t * 12 * CHAR_STEP);
+
     /** The same shiny cycle as a {@link ColorCycle}, for animated text markers and status titles. */
     public static final ColorCycle CYCLE = new ColorCycle(FRAMES, CHAR_STEP, Durations.SHINY_LOOP);
 

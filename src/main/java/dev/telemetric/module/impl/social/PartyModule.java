@@ -11,6 +11,7 @@ import dev.telemetric.chat.ChatStyle;
 import dev.telemetric.chat.ChatText;
 import dev.telemetric.data.TelosData;
 import dev.telemetric.dungeon.Point;
+import dev.telemetric.game.BossStageAdapter;
 import dev.telemetric.game.ChatAdapter;
 import dev.telemetric.game.ChatHudAdapter;
 import dev.telemetric.game.DungeonAdapter;
@@ -24,6 +25,7 @@ import dev.telemetric.module.Module;
 import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.setting.impl.KeybindSetting;
 import dev.telemetric.setting.impl.ModeSetting;
+import dev.telemetric.setting.impl.NumberSetting;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -49,6 +51,8 @@ import java.util.function.Consumer;
 public class PartyModule extends Module {
 
     private static final String FOLLOW = "Teleport", ASK = "Ask", IGNORE = "Ignore";
+    /** How close a boss nameplate has to be for your party status to name that boss. */
+    private static final double BOSS_SHARE_RANGE = 48;
     private static final long SHARE_MS = 1_000, CHECK_MS = 250, REGION_TIMEOUT_MS = 30_000,
             REALM_TIMEOUT_MS = 20_000, ASK_MS = 30_000;
 
@@ -68,6 +72,12 @@ public class PartyModule extends Module {
             "Show party invites; off declines them quietly", true));
     private final BooleanSetting notices = add(new BooleanSetting("Party Notices",
             "Chat line when someone joins, leaves, goes offline or gets promoted", true));
+    private final BooleanSetting askNearBoss = add(new BooleanSetting("Ask Near Boss",
+            "With When Summoned = Teleport, a summon gives the [Teleport] chat link instead while a boss is near you",
+            true).visibleWhen(() -> onSummon.is(FOLLOW)));
+    private final NumberSetting bossRange = add(new NumberSetting("Boss Range",
+            "How close a boss has to be for Ask Near Boss", 48, 8, 128, 4).withSuffix(" blocks")
+            .visibleWhen(() -> onSummon.is(FOLLOW) && askNearBoss.get()));
 
     private final PartyHud hud = new PartyHud(this);
 
@@ -153,7 +163,9 @@ public class PartyModule extends Module {
             post(s.from() + " summoned the party to §f" + where + "§7 (ignored: Party → When Summoned).");
             return;
         }
-        if (onSummon.is(ASK)) {
+        // Never auto-teleport out of an open menu, a dungeon or a boss fight: fall back to the Ask link.
+        boolean nearBoss = askNearBoss.get() && !BossStageAdapter.scan(bossRange.get()).isEmpty();
+        if (onSummon.is(ASK) || PlayerAdapter.isScreenOpen() || DungeonAdapter.isInDungeon() || nearBoss) {
             String text = s.from() + " summons the party to " + where + ". ";
             String link = "[Teleport]";
             long until = System.currentTimeMillis() + ASK_MS;
@@ -172,6 +184,10 @@ public class PartyModule extends Module {
         TelosServer here = TelosServer.current();
         if (here == null) {
             post("Can't follow " + s.from() + ": you are not in a realm.");
+            return;
+        }
+        if (DungeonAdapter.isInDungeon()) {
+            post("You can't teleport to " + s.from() + " while in a dungeon.");
             return;
         }
         long now = System.currentTimeMillis();
@@ -198,6 +214,10 @@ public class PartyModule extends Module {
         Summon s = travel;
         if (here.realmKey().equals(s.realm().toLowerCase(Locale.ROOT))) {
             travel = null;
+            if (DungeonAdapter.isInDungeon()) {
+                post("You can't teleport to " + s.from() + " while in a dungeon.");
+                return;
+            }
             PlayerAdapter.sendCommand("tp " + s.from());
             post("Teleporting to " + s.from() + "…");
             return;
@@ -222,6 +242,10 @@ public class PartyModule extends Module {
             toRealm(here, now);
         } else if (here.realmKey().equals(s.realm().toLowerCase(Locale.ROOT))) {
             travel = null;
+            if (DungeonAdapter.isInDungeon()) {
+                post("You can't teleport to " + s.from() + " while in a dungeon.");
+                return;
+            }
             PlayerAdapter.sendCommand("tp " + s.from());
         }
     }
@@ -251,15 +275,33 @@ public class PartyModule extends Module {
         String region = here == null ? "" : regionName(here), realm = here == null ? "" : here.realm();
         String area = Objects.requireNonNullElse(PlayerAdapter.locationName(), "");
         boolean dungeon = DungeonAdapter.isInDungeon();
+        String boss = dungeon ? null : bossHere();
+        if (boss != null) area = boss; // the HUD shows area only for dungeons / bosses, so it carries the boss name
         TelosCharacter.ModeGlyph mode = TelosCharacter.currentModeGlyph();
         int glyph = mode == null ? 0 : mode.codePoint();
         String font = mode == null ? "" : mode.font();
-        String key = hp + "/" + max + "@" + x + "," + y + "," + z + (p != null) + dungeon + level + cls + region
-                + realm + area + glyph + font;
+        String key = hp + "/" + max + "@" + x + "," + y + "," + z + (p != null) + dungeon + (boss != null) + level
+                + cls + region + realm + area + glyph + font;
         if (key.equals(lastStatus) && !forceShare) return;
         lastStatus = key;
         forceShare = false;
-        PartyClient.sendStatus(hp, max, x, y, z, p != null, dungeon, level, cls, region, realm, area, glyph, font);
+        PartyClient.sendStatus(hp, max, x, y, z, p != null, dungeon, boss != null, level, cls, region, realm, area,
+                glyph, font);
+    }
+
+    /**
+     * The realm boss you are at, as its Boss.json name: the nearest boss nameplate the Boss Stage Tracker reads
+     * (within {@link #BOSS_SHARE_RANGE}), else the first known boss bar. Null when none.
+     */
+    private static String bossHere() {
+        for (BossStageAdapter.Stage s : BossStageAdapter.scan(BOSS_SHARE_RANGE)) { // nearest first
+            if (s.boss() == null) continue;
+            for (dev.telemetric.data.BossTable.Boss b : TelosData.BOSSES.get().all()) {
+                if (DungeonAdapter.normalizeName(b.name()).equals(s.boss())) return b.name();
+            }
+        }
+        List<String> bars = dev.telemetric.game.BossBarAdapter.knownBosses();
+        return bars.isEmpty() ? null : bars.getFirst();
     }
 
     // ---- chat ----

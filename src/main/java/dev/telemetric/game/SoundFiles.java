@@ -120,7 +120,8 @@ public final class SoundFiles {
         }
     }
 
-    private static AudioStream wav(Path file) throws IOException {
+    /** WAV through Java's decoder, as 16-bit PCM. Also used by {@link SoundEditorAdapter}. */
+    static AudioStream wav(Path file) throws IOException {
         try {
             AudioInputStream in = AudioSystem.getAudioInputStream(new BufferedInputStream(Files.newInputStream(file)));
             AudioFormat src = in.getFormat();

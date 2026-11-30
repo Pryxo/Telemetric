@@ -8,6 +8,8 @@ import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.TextSetting;
+import dev.telemetric.ui.confirm.Confirm;
+import dev.telemetric.ui.confirm.ConfirmRequest;
 import dev.telemetric.ui.notification.Toasts;
 
 import java.util.ArrayList;
@@ -48,10 +50,14 @@ public final class ConfigModule extends Module {
             .notPersistent());
 
     public final ActionSetting resetAll = add(new ActionSetting(
-            "Reset Defaults", "Reset every module to its default settings (not saved until you save)", () -> {
-                Telemetric.get().modules().getModules().forEach(Module::resetToDefaults);
-                Toasts.info("All settings reset to defaults");
-            }));
+            "Reset Defaults", "Reset every module to its default settings (asks first)", () ->
+                Confirm.show(new ConfirmRequest("Reset Defaults",
+                        "Reset every module to its default settings? With Auto Save on, this is saved to the active "
+                                + "profile when the GUI closes.",
+                        "Reset", "Cancel", () -> {
+                            Telemetric.get().modules().getModules().forEach(Module::resetToDefaults);
+                            Toasts.info("All settings reset to defaults");
+                        }, null))));
 
     public ConfigModule() {
         super("Config", "Save, load and manage profiles", Category.MISC, false);
@@ -114,8 +120,11 @@ public final class ConfigModule extends Module {
             Toasts.error("Can't delete the active profile");
             return;
         }
-        if (config.deleteProfile(name)) Toasts.success("Deleted profile '" + name + "'");
-        else Toasts.error("Could not delete '" + name + "'");
-        refreshProfiles();
+        Confirm.show(new ConfirmRequest("Delete Profile", "Delete the profile '" + name + "'?",
+                "Delete", "Cancel", () -> {
+                    if (config.deleteProfile(name)) Toasts.success("Deleted profile '" + name + "'");
+                    else Toasts.error("Could not delete '" + name + "'");
+                    refreshProfiles();
+                }, null));
     }
 }

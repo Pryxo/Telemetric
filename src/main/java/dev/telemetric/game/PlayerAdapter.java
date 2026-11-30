@@ -67,6 +67,11 @@ public final class PlayerAdapter {
     }
 
 
+    /** True while any screen is open (a container, inventory, chat, the ClickGUI…). */
+    public static boolean isScreenOpen() {
+        return Minecraft.getInstance().screen != null;
+    }
+
     /** True while the vanilla attack key (left click by default) is held and no screen is open. */
     public static boolean isAttackKeyHeld() {
         Minecraft mc = Minecraft.getInstance();

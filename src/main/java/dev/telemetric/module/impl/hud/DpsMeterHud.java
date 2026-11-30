@@ -10,7 +10,6 @@ import dev.telemetric.hud.LinesHudModule;
 import dev.telemetric.hud.TextRun;
 import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
-import dev.telemetric.setting.impl.ColorRamp;
 import dev.telemetric.setting.impl.GroupToggleSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
@@ -164,12 +163,12 @@ public final class DpsMeterHud extends LinesHudModule {
     }
 
     /**
-     * One DPS stat for the Boss Stage Tracker label: name, value and its damage-tier colour ({@code null} = none; a
-     * gradient when the user gave that tier one).
+     * One DPS stat for the Boss Stage Tracker label: name, value and its raw damage tier (0 = never coloured, e.g.
+     * DPS / Total / Hits). The tracker colours it with its own Damage Colors, not this meter's.
      */
-    public record Row(String label, String value, ColorRamp color) {
+    public record Row(String label, String value, int tier) {
         public Row(String label, String value) {
-            this(label, value, null);
+            this(label, value, 0);
         }
     }
 
@@ -195,7 +194,7 @@ public final class DpsMeterHud extends LinesHudModule {
     }
 
     private Row hitRow(String label, double amount) {
-        return new Row(label, fmt(amount), damageColors.ramp(damageColors.tier(DamageTiers.tier(amount))));
+        return new Row(label, fmt(amount), DamageTiers.tier(amount));
     }
 
     @Override

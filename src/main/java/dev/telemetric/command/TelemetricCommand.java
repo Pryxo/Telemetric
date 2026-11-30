@@ -25,6 +25,7 @@ import java.util.function.Consumer;
  *   <li>{@code /telemetric} opens the ClickGUI on Telos (elsewhere it prints the help).</li>
  *   <li>{@code /telemetric help} lists the sub-commands.</li>
  *   <li>{@code /telemetric edithud} opens the HUD editor (Telos only).</li>
+ *   <li>{@code /telemetric sounds} opens the Sound Editor (works everywhere).</li>
  *   <li>{@code /telemetric ping | fps | tps | coords} print your ping (Tab list), FPS, the server TPS estimated from
  *       the world-time packets, and your coordinates + location.</li>
  *   <li>{@code /telemetric version} prints the mod version.</li>
@@ -51,6 +52,7 @@ public final class TelemetricCommand {
         ClientCommandAdapter.own(ROOT, "", TelemetricCommand::openGui);
         ClientCommandAdapter.own(ROOT, "help", TelemetricCommand::help);
         ClientCommandAdapter.own(ROOT, "edithud", TelemetricCommand::editHud);
+        ClientCommandAdapter.own(ROOT, "sounds", reply -> ScreenOpener.soundEditor());
         ClientCommandAdapter.own(ROOT, "ping", TelemetricCommand::ping);
         ClientCommandAdapter.own(ROOT, "fps", TelemetricCommand::fps);
         ClientCommandAdapter.own(ROOT, "tps", TelemetricCommand::tps);
@@ -76,6 +78,7 @@ public final class TelemetricCommand {
         reply.accept(line("/tm§8, §6/telemetric", "Opens the ClickGUI"));
         reply.accept(line("/tm help", "Shows this list"));
         reply.accept(line("/tm edithud", "Opens the HUD editor"));
+        reply.accept(line("/tm sounds", "Opens the Sound Editor"));
         reply.accept(line("/tm ping", "Shows your ping"));
         reply.accept(line("/tm fps", "Shows your FPS"));
         reply.accept(line("/tm tps", "Shows the server's TPS"));

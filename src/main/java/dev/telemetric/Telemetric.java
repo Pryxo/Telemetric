@@ -87,6 +87,7 @@ public final class Telemetric implements ClientModInitializer {
         DungeonAdapter.register();
         ChatAdapter.register();
         StashAdapter.register();
+        dev.telemetric.game.ServerPackAdapter.register();
         DropAdapter.register();
         BossMenuAdapter.register();
         dev.telemetric.game.RegionSwitchAdapter.register();

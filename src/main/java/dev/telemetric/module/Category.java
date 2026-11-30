@@ -17,8 +17,15 @@ public final class Category {
     public static final Category INVENTORY = register("UI + Tracking", 13);
     public static final Category STATS = register("Stats", 14);
     public static final Category SOCIAL = register("Social", 15);
+    /** Item Explorer, Trait Editor: the panel only shows if the player may use {@code /realm item get} or {@code trait set}. */
+    public static final Category TEST = register("Test", 16);
     public static final Category MISC = register("Misc", 1000);
-    // Extra categories are registered by add-ons (see TelemetricAddon), never here.
+    // Other extra categories are registered by add-ons (see TelemetricAddon), not here.
+
+    /** False for a category whose panel is hidden right now (Test, without {@code /realm item} permission). */
+    public boolean isShown() {
+        return this != TEST || dev.telemetric.ui.test.RealmToolsScreen.Tab.anyAllowed();
+    }
 
     private final String name;
     private final int order;

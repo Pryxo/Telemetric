@@ -13,7 +13,7 @@ import java.util.Set;
  * chat never triggers anything.
  * <ul>
  *   <li>A module's {@code Bind} toggles the module.</li>
- *   <li>An <b>action key</b> ({@link KeybindSetting#onPress}) runs its action while its module is enabled
+ *   <li>An <b>action key</b> ({@link KeybindSetting#onPress}) runs its action while its module is enabled (always for non-toggleable modules)
  *       (e.g. Hide Armor → Toggle Hiding).</li>
  * </ul>
  */
@@ -41,7 +41,7 @@ public final class ModuleKeyHandler {
             if (module.isToggleable() && module.getBind().isBound()) {
                 if (pressed(module.getBind().get(), heldNow) && fire) module.toggleByUser();
             }
-            if (!module.isEnabled()) continue;
+            if (module.isToggleable() && !module.isEnabled()) continue; // non-toggleable: always (like onTick)
             for (Setting<?> s : module.getSettings()) {
                 if (s instanceof KeybindSetting key && key.getPressAction() != null && key.isBound()
                         && pressed(key.get(), heldNow) && fire) {

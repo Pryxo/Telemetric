@@ -83,10 +83,12 @@ public final class PartyClient {
      *
      * @param classIndex 0 = unknown, else 1 + index in {@code TelosCharacter.CLASSES}
      * @param inDungeon  {@code area} is the dungeon's name
+     * @param atBoss     {@code area} is the realm boss they are at (flag bit 4; never set together with inDungeon)
      * @param modeGlyph  code point of their Tab "Class" mode icon (glow / group colour variant included), 0 if none
      * @param modeFont   that glyph's font, "" if none
      */
-    public record Status(int hp, int maxHp, int x, int y, int z, boolean hasPos, boolean inDungeon, int level,
+    public record Status(int hp, int maxHp, int x, int y, int z, boolean hasPos, boolean inDungeon, boolean atBoss,
+                         int level,
                          int classIndex, String region, String realm, String area, int modeGlyph, String modeFont,
                          long receivedAt) {}
 
@@ -197,14 +199,15 @@ public final class PartyClient {
     }
 
     /** Sends what you share with the party. No reply; dropped while not connected. */
-    public static void sendStatus(int hp, int maxHp, int x, int y, int z, boolean hasPos, boolean inDungeon, int level,
+    public static void sendStatus(int hp, int maxHp, int x, int y, int z, boolean hasPos, boolean inDungeon,
+                                  boolean atBoss, int level,
                                   int classIndex, String region, String realm, String area, int modeGlyph,
                                   String modeFont) {
         if (!available()) return;
         ByteBuffer b = ByteBuffer.allocate(1 + 17 + 3 + MAX_REGION + MAX_REALM + MAX_AREA + 5 + MAX_FONT);
         b.put(STATUS).putShort((short) clampU16(hp)).putShort((short) clampU16(maxHp))
                 .putInt(hasPos ? x : 0).putShort((short) Math.clamp(hasPos ? y : 0, Short.MIN_VALUE, Short.MAX_VALUE))
-                .putInt(hasPos ? z : 0).put((byte) ((hasPos ? 1 : 0) | (inDungeon ? 2 : 0))).put((byte) Math.clamp(level, 0, 255))
+                .putInt(hasPos ? z : 0).put((byte) ((hasPos ? 1 : 0) | (inDungeon ? 2 : 0) | (atBoss && !inDungeon ? 4 : 0))).put((byte) Math.clamp(level, 0, 255))
                 .put((byte) Math.clamp(classIndex, 0, 6));
         str(str(str(b, region, MAX_REGION), realm, MAX_REALM), area, MAX_AREA);
         str(b.putInt(modeGlyph), modeGlyph == 0 ? "" : modeFont, MAX_FONT);
@@ -386,7 +389,7 @@ public final class PartyClient {
             int hp = b.getShort() & 0xFFFF, max = b.getShort() & 0xFFFF;
             int x = b.getInt(), y = b.getShort(), z = b.getInt();
             int flags = b.get() & 0xFF;
-            boolean hasPos = (flags & 1) != 0, inDungeon = (flags & 2) != 0;
+            boolean hasPos = (flags & 1) != 0, inDungeon = (flags & 2) != 0, atBoss = !inDungeon && (flags & 4) != 0;
             int level = b.get() & 0xFF, cls = b.get() & 0xFF;
             String region = str(b), realm = str(b), area = str(b);
             int glyph = b.getInt();
@@ -394,7 +397,7 @@ public final class PartyClient {
             if (index >= p.members().size()) continue;
             String uuid = p.members().get(index).uuid();
             Status old = statuses.get(uuid);
-            Status s = new Status(hp, max, x, y, z, hasPos, inDungeon, level, cls, region, realm, area, glyph, font, now);
+            Status s = new Status(hp, max, x, y, z, hasPos, inDungeon, atBoss, level, cls, region, realm, area, glyph, font, now);
             // unchanged entries keep their time, so "last update" stays meaningful
             if (old != null && sameStatus(old, s)) s = old;
             next.put(uuid, s);
@@ -404,7 +407,7 @@ public final class PartyClient {
 
     private static boolean sameStatus(Status a, Status b) {
         return a.hp() == b.hp() && a.maxHp() == b.maxHp() && a.x() == b.x() && a.y() == b.y() && a.z() == b.z()
-                && a.hasPos() == b.hasPos() && a.inDungeon() == b.inDungeon() && a.level() == b.level()
+                && a.hasPos() == b.hasPos() && a.inDungeon() == b.inDungeon() && a.atBoss() == b.atBoss() && a.level() == b.level()
                 && a.classIndex() == b.classIndex() && a.region().equals(b.region()) && a.realm().equals(b.realm())
                 && a.area().equals(b.area()) && a.modeGlyph() == b.modeGlyph() && a.modeFont().equals(b.modeFont());
     }

@@ -15,8 +15,11 @@
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
 		"ClientPacketListenerMixin",
+		"ConnectScreenMixin",
 		"ContainerSlotMixin",
 		"DisplayRendererMixin",
+		"DownloadedPackSourceAccessor",
+		"DownloadedPackSourceMixin",
 		"EntityRenderDispatcherMixin",
 		"EditBoxMixin",
 		"EquipmentAssetManagerMixin",
@@ -37,12 +40,17 @@
 		"RenderTypeInvoker",
 		"ScreenEffectRendererMixin",
 		"ScreenMixin",
+		"ServerPackManagerAccessor",
+		"ServerPackManagerMixin",
 		"SoundBufferLibraryMixin",
 		"SoundEngineMixin",
+		"SoundManagerAccessor",
+		"SoundManagerMixin",
 		"StashBackgroundMixin",
 		"StashScreenMixin",
 		"TextDisplayAccessor",
-		"TextDisplayTitleMixin"
+		"TextDisplayTitleMixin",
+		"WeighedSoundEventsAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

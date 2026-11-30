@@ -25,6 +25,7 @@ import dev.telemetric.module.impl.hud.PerformanceHud;
 import dev.telemetric.module.impl.hud.WatermarkHud;
 import dev.telemetric.module.impl.misc.ChatColorsModule;
 import dev.telemetric.module.impl.misc.ConfigModule;
+import dev.telemetric.module.impl.misc.ServerPackCacheModule;
 import dev.telemetric.module.impl.misc.ShareSettingsModule;
 import dev.telemetric.module.impl.misc.HudSettingsModule;
 import dev.telemetric.module.impl.misc.InterfaceModule;
@@ -43,6 +44,7 @@ import dev.telemetric.module.impl.visual.TooltipScaleModule;
 import dev.telemetric.module.impl.visual.BossStageTrackerModule;
 import dev.telemetric.module.impl.visual.CameraModule;
 import dev.telemetric.module.impl.visual.CustomBagsModule;
+import dev.telemetric.module.impl.visual.SoundEditorModule;
 import dev.telemetric.module.impl.visual.FullbrightModule;
 import dev.telemetric.module.impl.visual.HealthBarModule;
 import dev.telemetric.module.impl.visual.HideArmorModule;
@@ -78,6 +80,7 @@ public final class ModuleManager {
         register(new ChatColorsModule());
         register(new ConfigModule());
         register(new ShareSettingsModule());
+        register(new ServerPackCacheModule());
 
         // Movement & Controls
         register(new AutoSprintModule());
@@ -120,6 +123,7 @@ public final class ModuleManager {
         register(new TraitDetailsModule());
         register(new HealthBarModule());
         register(new CustomBagsModule());
+        register(new SoundEditorModule()); // explorer for every sound: play, replace, mute
 
         // Dungeons & Bosses (Wayfinder and map only active in telos:dungeon/<n>)
         register(new WayfinderModule());
@@ -132,6 +136,10 @@ public final class ModuleManager {
         register(new DiscordRpcModule());
         PartyModule party = register(new PartyModule());
         register(party.hud()); // Social → Party HUD (drawn only while Party is on)
+
+        // Test (panel only with /realm item permission)
+        register(new dev.telemetric.module.impl.test.ItemExplorerModule());
+        register(new dev.telemetric.module.impl.test.TraitEditorModule());
 
         // HUD elements (drawn in-game; layout edited through Misc → HUD → Edit HUD). Most sit in Stats;
         // Watermark → World, Character Info → Player, Dungeon Info → Combat,

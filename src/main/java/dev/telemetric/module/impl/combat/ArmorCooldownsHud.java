@@ -101,19 +101,26 @@ public final class ArmorCooldownsHud extends HudModule {
         CooldownTracker tracker = CooldownTracker.get();
         ItemInfo[] worn = new ItemInfo[ArmorSlot.values().length];
         Set<String> wornGroups = new HashSet<>();
+        Set<String> wornNames = new HashSet<>();
         for (ArmorSlot slot : ArmorSlot.values()) {
-            worn[slot.ordinal()] = CombatAdapter.worn(slot);
-            if (worn[slot.ordinal()] != null) wornGroups.add(worn[slot.ordinal()].group());
+            ItemInfo w = worn[slot.ordinal()] = CombatAdapter.worn(slot);
+            if (w != null) {
+                wornGroups.add(w.group());
+                wornNames.add(w.nameKey());
+            }
         }
 
         List<Piece> spare = new ArrayList<>(4);
         Set<String> spareGroups = new HashSet<>();
+        Set<String> spareNames = new HashSet<>();
         if (inventory.get()) {
             List<ItemInfo> inv = CombatAdapter.inventoryArmor();
             for (ArmorSlot slot : ArmorSlot.values()) { // grouped by slot: helmets first, boots last
                 for (ItemInfo info : inv) {
-                    if (info.slot() != slot || wornGroups.contains(info.group()) || !spareGroups.add(info.group())) continue;
-                    spare.add(new Piece(info.item(), slot, true, tracker.get(info.group())));
+                    if (info.slot() != slot || wornGroups.contains(info.group()) || wornNames.contains(info.nameKey())
+                            || !spareGroups.add(info.group())) continue;
+                    spareNames.add(info.nameKey());
+                    spare.add(new Piece(info.item(), slot, true, tracker.forItem(info)));
                 }
             }
         }
@@ -122,13 +129,14 @@ public final class ArmorCooldownsHud extends HudModule {
         for (ArmorSlot slot : ArmorSlot.values()) {
             ItemInfo w = worn[slot.ordinal()];
             if (w != null) {
-                Cooldown c = tracker.get(w.group());
+                Cooldown c = tracker.forItem(w);
                 boolean ability = w.hasAbility() || c != null;
                 if (ability || pieces.get() == Pieces.ALL) main.add(new Piece(w.item(), slot, ability, c));
             }
             for (Cooldown c : tracker.active()) { // swapped-off pieces of this slot that are still cooling down
                 if (c.is(Kind.ARMOR) && c.info().slot() == slot && !wornGroups.contains(c.group())
-                        && !spareGroups.contains(c.group())) {
+                        && !wornNames.contains(c.info().nameKey()) && !spareGroups.contains(c.group())
+                        && !spareNames.contains(c.info().nameKey())) {
                     main.add(new Piece(c.info().item(), slot, true, c));
                 }
             }

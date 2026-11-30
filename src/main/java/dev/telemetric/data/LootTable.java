@@ -43,13 +43,21 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
      * @param model   item model as dropped on the ground ({@code telos:material/...}), may be empty
      * @param mobs    the named mobs that drop it instead of the boss, as their nameplates show them (Boss.json
      *                {@code mob}: one name or a list), may be empty. Killing any of them adds pity to the drop.
+     * @param puzzles puzzle completion texts (Boss.json {@code puzzle}: one or a list, lower case, without the player
+     *                name, e.g. {@code has completed the bullet hell room}), may be empty. A server line
+     *                "&lt;your name&gt; &lt;text&gt;" adds pity to the drop instead of the boss kill.
      */
     public record Drop(String key, String name, String kind, String rarity, String lootKey, String id, String model,
-                       boolean shiny, double chance, List<String> mobs) {
+                       boolean shiny, double chance, List<String> mobs, List<String> puzzles) {
 
-        /** True if the boss kill adds pity to it, i.e. it's a loot-group drop of the boss itself (not of named mobs). */
+        /** True if the boss kill adds pity to it, i.e. it's a loot-group drop of the boss itself (not of named mobs or puzzles). */
         public boolean hasPity() {
-            return !lootKey.isEmpty() && mobs.isEmpty();
+            return !lootKey.isEmpty() && mobs.isEmpty() && puzzles.isEmpty();
+        }
+
+        /** A loot-group drop whose pity comes from completing a puzzle ({@link #puzzles}) yourself. */
+        public boolean isPuzzleDrop() {
+            return !puzzles.isEmpty() && !lootKey.isEmpty();
         }
 
         /** A loot-group drop of named mobs ({@link #mobs}). Killing one of them near you adds pity to it. */
@@ -63,9 +71,9 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
             return mobKey;
         }
 
-        /** True if it has a pity counter, either from the boss kill ({@link #hasPity}) or from its mob ({@link #isMobDrop}). */
+        /** True if it has a pity counter: from the boss kill ({@link #hasPity}), its mob ({@link #isMobDrop}) or its puzzle ({@link #isPuzzleDrop}). */
         public boolean tracked() {
-            return hasPity() || isMobDrop();
+            return hasPity() || isMobDrop() || isPuzzleDrop();
         }
 
         public boolean isCompanion() {
@@ -193,7 +201,19 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
         String key = !id.isEmpty() ? id : kind + ":" + Names.key(name) + (shiny ? "-shiny" : "");
         double chance = o.has("chance") ? o.get("chance").getAsDouble() : 0;
         if (shiny) chance = TelosData.SHINY_CHANCE.get().of(chance, rarity);
-        return new Drop(key, name, kind, rarity, lootKey, id, model, shiny, chance, mobs(o));
+        return new Drop(key, name, kind, rarity, lootKey, id, model, shiny, chance, mobs(o), puzzles(o));
+    }
+
+    /** Boss.json {@code puzzle}: one completion text or a list, stripped and lower case (blank ones are dropped). */
+    private static List<String> puzzles(JsonObject o) {
+        String one = JsonFields.str(o, "puzzle");
+        List<String> out = new ArrayList<>();
+        for (String p : one.isEmpty() ? JsonFields.strings(o, "puzzle") : List.of(one)) {
+            String t = p.strip().toLowerCase(Locale.ROOT);
+            if (t.endsWith("!")) t = t.substring(0, t.length() - 1).strip();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return List.copyOf(out);
     }
 
     /** Boss.json {@code mob}: one mob name or a list of them (blank names are dropped). */
@@ -251,6 +271,13 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
         Map<String, BossLoot> out = new LinkedHashMap<>();
         List<BossLoot> list = placeName == null ? dungeons.getOrDefault(Names.key(REALM), List.of()) : dungeon(placeName);
         for (BossLoot b : list) if (b.plateKill()) out.putIfAbsent(Names.key(b.plate()), b);
+        return out;
+    }
+
+    /** Every puzzle drop ({@link Drop#isPuzzleDrop}, normal and shiny), each once. */
+    public List<Drop> puzzleDrops() {
+        List<Drop> out = new ArrayList<>();
+        for (Drop d : byKey.values()) if (d.isPuzzleDrop()) out.add(d);
         return out;
     }
 

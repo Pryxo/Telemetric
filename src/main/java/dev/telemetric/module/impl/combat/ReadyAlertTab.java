@@ -61,7 +61,7 @@ final class ReadyAlertTab implements SettingBundle {
                 MAIN, options).withLabel("Position"));
         test = tab.child(new ActionSetting(prefix + " Test", "Show this popup and play its sound now",
                 () -> show(testItem.get(), testSlot.get())).withLabel("Test Alert"));
-        sound = new SoundCue(prefix + " Sound", "When the cooldown ends", defaultSound);
+        sound = new SoundCue(prefix + " Sound", "When the cooldown ends", defaultSound, true);
         tab.child(sound.settings().getFirst()); // the sound's own group toggle sits inside the tab
     }
 

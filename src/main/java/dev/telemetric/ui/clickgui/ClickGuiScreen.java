@@ -78,6 +78,7 @@ public class ClickGuiScreen extends Screen {
 
         GuiLayout layout = mod.config().getLayout();
         for (Category category : Category.values()) {
+            if (!category.isShown()) continue; // Test: only with /realm item permission
             List<Module> modules = mod.modules().getByCategory(category);
             Panel panel = new Panel(ctx, category, modules, layout.get(category.getName()));
             panels.add(panel); // every registered category gets a panel, even before it has modules

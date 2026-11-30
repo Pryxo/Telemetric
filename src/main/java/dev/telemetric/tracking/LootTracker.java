@@ -52,6 +52,8 @@ import java.util.regex.Pattern;
  *       {@link #SAME_KILL_MS} isn't counted again, and the other way round. With a {@code killMessage} (text or list) the
  *       plate kill only counts once a server chat line containing it comes within {@value #KILL_MESSAGE_MS} ms before
  *       or after.</li>
+ *   <li>Puzzle: a drop with Boss.json {@code puzzle} (e.g. Decaying Sollerets for the Dreadwood Bullet Hell Room) gets
+ *       +1 when a server line says {@code <your name> <puzzle text>} (case-insensitive), not from the boss kill.</li>
  *   <li>Bag: a loot bag's totem pop gives {@code bag:<group>} +1 ({@code tables/rarities.json} bags).</li>
  * </ul>
  * The counters live in {@link TrackingStore} (per account). The chat layouts haven't been read live yet ({@code anyRuns}).
@@ -115,6 +117,12 @@ public final class LootTracker {
      */
     static final long KILL_MESSAGE_MS = 10_000;
 
+    /** A puzzle line for the same drop within this long after the last one is the same completion (re-sent line). */
+    private static final long PUZZLE_REPEAT_MS = 3_000;
+
+    /** Compiled puzzle texts with a {@code *} wildcard, by "&lt;name&gt; &lt;text&gt;". */
+    private static final Map<String, Pattern> WILDCARDS = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Any server chat line, checked against the {@link BossLoot#killMessages} of the plate-kill bosses. */
     static final ChatPattern KILL_MESSAGE = ChatPattern.builder("Boss kill message", "[^\\n]{2,300}").anyRuns().build();
     /** A plate that shows up within {@link #MOB_SAME_SQ} of a kill this soon after it is the same mob (the plate was re-sent). */
@@ -156,6 +164,8 @@ public final class LootTracker {
     private final List<PendingKill> pendingKills = new ArrayList<>();
     /** When each boss's kill message was last seen (for a line that comes before the plate goes). */
     private final Map<BossLoot, Long> killMessageAt = new HashMap<>();
+    /** When each puzzle drop last got pity, so a line sent twice right after another isn't counted twice. */
+    private final Map<String, Long> puzzleAt = new HashMap<>();
     private final Map<Integer, MobPlate> mobPlates = new HashMap<>();
     private final List<MobKill> mobKills = new ArrayList<>();
     private String mobPlace;
@@ -292,6 +302,7 @@ public final class LootTracker {
         String line = text.toLowerCase(java.util.Locale.ROOT);
         String decoded = DamageNumberAdapter.textFontText(text).toLowerCase(java.util.Locale.ROOT);
         long now = System.currentTimeMillis();
+        onPuzzleLine(line, decoded, now);
         for (BossLoot boss : TelosData.LOOT.get().killMessageBosses()) {
             boolean said = false;
             for (String m : boss.killMessages()) if (line.contains(m) || decoded.contains(m)) said = true;
@@ -306,6 +317,46 @@ public final class LootTracker {
                 Telemetric.debug("Pity: kill message of boss '{}' seen, waiting for its plate", boss.boss());
             }
         }
+    }
+
+    /** +1 pity for each puzzle drop whose text follows your own name in this (lower-cased) server line. */
+    private void onPuzzleLine(String line, String decoded, long now) {
+        String me = PlayerAdapter.name();
+        if (me == null || me.isEmpty()) return;
+        String prefix = me.toLowerCase(Locale.ROOT) + " ";
+        for (Drop d : TelosData.LOOT.get().puzzleDrops()) {
+            boolean said = false;
+            for (String p : d.puzzles()) if (saidBy(line, prefix + p) || saidBy(decoded, prefix + p)) said = true;
+            if (!said || !counts(d)) continue;
+            Long last = puzzleAt.get(d.key());
+            if (last != null && now - last < PUZZLE_REPEAT_MS) continue;
+            puzzleAt.put(d.key(), now);
+            store().addPity(d.key());
+            Telemetric.debug("Pity: puzzle '{}' completed, +1 {}", d.puzzles().getFirst(), d.name());
+        }
+    }
+
+    /** True if {@code text} contains {@code said} starting at a word start (so "pryxo has …" isn't "zpryxo has …"). */
+    private static boolean saidBy(String text, String said) {
+        if (said.indexOf('*') >= 0) {
+            // "*" = any words (no "!"), e.g. "has completed the * room" for every Dreadwood room
+            Pattern p = WILDCARDS.computeIfAbsent(said, s -> {
+                StringBuilder re = new StringBuilder("(?<![\\p{L}\\p{N}_])");
+                String[] parts = s.split("\\*", -1);
+                for (int k = 0; k < parts.length; k++) {
+                    if (k > 0) re.append("[^!]+?");
+                    re.append(Pattern.quote(parts[k]));
+                }
+                return Pattern.compile(re.toString());
+            });
+            return p.matcher(text).find();
+        }
+        for (int i = text.indexOf(said); i >= 0; i = text.indexOf(said, i + 1)) {
+            if (i == 0) return true;
+            char c = text.charAt(i - 1);
+            if (!Character.isLetterOrDigit(c) && c != '_') return true;
+        }
+        return false;
     }
 
     /** Drops plate kills that got no kill message in time, and kill messages that got no plate kill. */

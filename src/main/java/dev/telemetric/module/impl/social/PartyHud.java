@@ -53,14 +53,14 @@ public final class PartyHud extends HudModule {
     private final NumberSetting lowHp = add(new NumberSetting("Low HP", "Below this, HP uses the Low HP colour",
             30, 0, 100, 5).withSuffix("%").visibleWhen(() -> !hpFormat.is("Off")));
     private final BooleanSetting showLocation = add(new BooleanSetting("Show Location",
-            "Their realm (or the dungeon they're in) when it isn't yours", true));
+            "Their realm when it isn't yours, the dungeon they're in or the boss they're at", true));
     private final BooleanSetting showDistance = add(new BooleanSetting("Show Distance",
             "Blocks away when they're in your realm (needs their Share Coordinates)", true));
     private final NumberSetting maxLocation = add(new NumberSetting("Max Location Length",
-            "Longer realm / dungeon names are cut (…)", 20, 4, 32, 1).visibleWhen(showLocation::get));
+            "Longer realm / dungeon / boss names are cut (…)", 20, 4, 32, 1).visibleWhen(showLocation::get));
 
     private final HudColor titleColor, leaderColor, nameColor, offlineColor, hpColor, lowHpColor, realmColor,
-            dungeonColor, distanceColor, separatorColor;
+            dungeonColor, bossColor, distanceColor, separatorColor;
 
     PartyHud(PartyModule module) {
         super("Party HUD", "Your party members with head, class, HP and location", Category.SOCIAL, 0.0, 0.35, true);
@@ -75,6 +75,7 @@ public final class PartyHud extends HudModule {
         lowHpColor = hudColor("Low HP", "HP below the Low HP mark", () -> 0xFFFF5555);
         realmColor = paletteColor("Realm", "Another member's realm", Theme::textMuted);
         dungeonColor = hudColor("Dungeon", "The dungeon a member is in", () -> 0xFFFFAA00);
+        bossColor = hudColor("Boss", "The realm boss a member is at", () -> 0xFF55BBFF);
         distanceColor = paletteColor("Distance", "Blocks away", Theme::textMuted);
         separatorColor = paletteColor("Separator", "The · between parts", Theme::textDisabled);
     }
@@ -156,6 +157,11 @@ public final class PartyHud extends HudModule {
                 }
                 if (showLocation.get() && s.inDungeon() && !s.area().isEmpty()) {
                     info.add(Part.text(cut(s.area(), maxLocation.getInt()), dungeonColor, false));
+                } else if (showLocation.get() && s.atBoss() && !s.area().isEmpty()) {
+                    info.add(Part.text(cut(s.area(), maxLocation.getInt()), bossColor, false));
+                    if (!sameRealm && !s.realm().isEmpty()) {
+                        info.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
+                    }
                 } else if (showLocation.get() && !sameRealm && !s.realm().isEmpty()) {
                     info.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
                 }
@@ -178,7 +184,8 @@ public final class PartyHud extends HudModule {
         out.add(new Row(List.of(new Part(null, null, false, null, null, null), Part.text("★ ", leaderColor, false),
                 Part.text(cut("Leader", maxName.getInt()), nameColor, false), Part.text("  ", separatorColor, false),
                 Part.text("1840/2100", hpColor, false), Part.text(" · ", separatorColor, false),
-                Part.text("24m", distanceColor, false))));
+                Part.text("24m", distanceColor, false), Part.text(" · ", separatorColor, false),
+                Part.text(cut("Reaper", maxLocation.getInt()), bossColor, false))));
         out.add(new Row(List.of(new Part(null, null, false, null, null, null),
                 Part.text(cut("Member", maxName.getInt()), nameColor, false), Part.text("  ", separatorColor, false),
                 Part.text("310/1500", lowHpColor, false), Part.text(" · ", separatorColor, false),

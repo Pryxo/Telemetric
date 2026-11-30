@@ -3,6 +3,7 @@ package dev.telemetric.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.telemetric.Telemetric;
@@ -12,17 +13,24 @@ import dev.telemetric.setting.impl.KeybindSetting;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Loads and saves module settings and the GUI layout in {@code .minecraft/config/telemetric/settings/}
@@ -47,15 +55,33 @@ public final class ConfigManager {
     private final GuiLayout layout = new GuiLayout();
 
     private final Path profilesDir;
+    private final Path backupsDir;
     private final Path metaFile;
     private final Path layoutFile;
 
+    /** Backups kept per profile in {@code settings/backups/}. */
+    private static final int BACKUPS_KEPT = 5;
+    private static final DateTimeFormatter BACKUP_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
     private String activeProfile = DEFAULT_PROFILE;
     private boolean autoSave = true;
+    /**
+     * A profile whose file exists but couldn't be read (locked by another program…). Auto-save leaves it alone, so
+     * the defaults in memory never overwrite it. A manual save (or a later successful load) clears this.
+     */
+    private String unreadableProfile;
+    /** Profiles already copied to {@code backups/} this session. */
+    private final Set<String> backedUp = new HashSet<>();
+
+    private enum ReadState { OK, MISSING, UNREADABLE, CORRUPT }
+
+    /** {@code json} is set only for {@link ReadState#OK}. */
+    private record ReadResult(ReadState state, JsonObject json) {}
 
     public ConfigManager(ModuleManager modules) {
         this.modules = modules;
         this.profilesDir = ModPaths.PROFILES;
+        this.backupsDir = ModPaths.PROFILE_BACKUPS;
         this.metaFile = ModPaths.META;
         this.layoutFile = ModPaths.LAYOUT;
     }
@@ -66,15 +92,26 @@ public final class ConfigManager {
         } catch (IOException e) {
             Telemetric.LOGGER.error("Could not create config directory {}", profilesDir, e);
         }
-        loadMeta();
+        if (!loadMeta()) {
+            // no usable meta.json: rather the profile used last than an empty "default"
+            newestProfile().ifPresent(p -> {
+                activeProfile = p;
+                Telemetric.LOGGER.warn("No active profile in meta.json, using the newest profile '{}'", p);
+            });
+        }
         readJson(layoutFile).ifPresent(layout::fromJson);
         // before the profile is (re)written: which modules did the saved profiles know?
         List<String> all = new ArrayList<>();
         for (Module module : modules.getModules()) all.add(module.getName());
         SeenModules.init(all, savedModuleNames());
         if (!loadProfile(activeProfile)) {
-            Telemetric.LOGGER.info("Profile '{}' not found, creating it", activeProfile);
-            saveProfile(activeProfile);
+            if (activeProfile.equals(unreadableProfile)) {
+                Telemetric.LOGGER.error("Profile '{}' exists but can't be read: running on defaults, auto-save won't "
+                        + "touch the file this session", activeProfile);
+            } else {
+                Telemetric.LOGGER.info("Profile '{}' not found, creating it", activeProfile);
+                saveProfile(activeProfile);
+            }
         }
     }
 
@@ -99,16 +136,29 @@ public final class ConfigManager {
     /** Called when the ClickGUI closes. */
     public void onGuiClosed() {
         saveLayout();
-        if (autoSave) saveProfile(activeProfile);
+        autoSaveProfile();
         SeenModules.save();
     }
 
     /** Called when the client shuts down. */
     public void onShutdown() {
         saveLayout();
-        if (autoSave) saveProfile(activeProfile);
+        autoSaveProfile();
         saveMeta();
         SeenModules.save();
+    }
+
+    /**
+     * Saves the active profile if auto-save is on (and the profile's file could be read at load). For changes made
+     * outside a GUI close, e.g. an applied share code.
+     */
+    public void autoSaveProfile() {
+        if (!autoSave) return;
+        if (activeProfile.equals(unreadableProfile)) {
+            Telemetric.LOGGER.warn("Not auto-saving '{}': its file couldn't be read at load", activeProfile);
+            return;
+        }
+        saveProfile(activeProfile);
     }
 
     /**
@@ -141,22 +191,92 @@ public final class ConfigManager {
         }
         keepUnloadedModules(profileFile(profile), moduleJson);
         json.add("modules", moduleJson);
+        backupOnce(profile);
         boolean ok = writeJson(profileFile(profile), json);
-        if (ok) setActiveProfile(profile);
+        if (ok) {
+            if (profile.equals(unreadableProfile)) unreadableProfile = null; // written on purpose now
+            setActiveProfile(profile);
+        }
         return ok;
     }
 
     /**
+     * Before the first overwrite of a profile in this session, copies the file as it is to
+     * {@code backups/<profile>@<time>.json} (skipped if it's broken or the same as the newest backup), keeping the
+     * last {@link #BACKUPS_KEPT}. So a session that ends up saving defaults still leaves the old settings behind.
+     */
+    private void backupOnce(String profile) {
+        if (!backedUp.add(profile)) return;
+        Path file = profileFile(profile);
+        if (read(file).state() != ReadState.OK) return;
+        try {
+            byte[] current = Files.readAllBytes(file);
+            List<Path> backups = backupsOf(profile);
+            if (!backups.isEmpty() && Arrays.equals(current, Files.readAllBytes(backups.getFirst()))) return;
+            Files.createDirectories(backupsDir);
+            Files.copy(file, backupsDir.resolve(profile + "@" + LocalDateTime.now().format(BACKUP_TIME) + ".json"),
+                    StandardCopyOption.REPLACE_EXISTING);
+            List<Path> all = backupsOf(profile);
+            for (int i = BACKUPS_KEPT; i < all.size(); i++) Files.deleteIfExists(all.get(i));
+        } catch (IOException e) {
+            Telemetric.LOGGER.warn("Could not back up profile {}", profile, e);
+        }
+    }
+
+    /** Backups of {@code profile}, newest first. */
+    private List<Path> backupsOf(String profile) throws IOException {
+        if (!Files.isDirectory(backupsDir)) return List.of();
+        String prefix = profile + "@";
+        try (Stream<Path> files = Files.list(backupsDir)) {
+            return files.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith(prefix) && n.endsWith(".json");
+            }).sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed()).toList();
+        }
+    }
+
+    /** The newest readable backup of {@code profile}, if any. */
+    private Optional<JsonObject> newestBackup(String profile) {
+        try {
+            for (Path backup : backupsOf(profile)) {
+                ReadResult r = read(backup);
+                if (r.state() == ReadState.OK) {
+                    Telemetric.LOGGER.warn("Restoring profile '{}' from backup {}", profile, backup.getFileName());
+                    return Optional.of(r.json());
+                }
+            }
+        } catch (IOException e) {
+            Telemetric.LOGGER.warn("Could not list backups of {}", profile, e);
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Loads a profile. Modules missing from the file are reset to their defaults, so the result is exactly the saved
-     * state. Returns {@code false} if the profile doesn't exist or can't be read.
+     * state. Returns {@code false} if the profile doesn't exist or can't be read (nothing is changed then). A broken
+     * file is moved aside and the newest backup is loaded instead, if there is one.
      */
     public boolean loadProfile(String name) {
         String profile = sanitizeName(name);
         if (profile == null) return false;
-        Optional<JsonObject> read = readJson(profileFile(profile));
-        if (read.isEmpty()) return false;
+        ReadResult read = read(profileFile(profile));
+        JsonObject file;
+        switch (read.state()) {
+            case OK -> file = read.json();
+            case UNREADABLE -> {
+                unreadableProfile = profile;
+                return false;
+            }
+            default -> {
+                // broken (moved aside just now, or earlier in this start by another read) or gone: newest backup
+                Optional<JsonObject> backup = newestBackup(profile);
+                if (backup.isEmpty()) return false;
+                file = backup.get();
+            }
+        }
+        if (profile.equals(unreadableProfile)) unreadableProfile = null;
 
-        JsonObject json = migrate(read.get());
+        JsonObject json = migrate(file);
         JsonObject moduleJson = json.has("modules") && json.get("modules").isJsonObject()
                 ? json.getAsJsonObject("modules") : new JsonObject();
 
@@ -223,18 +343,47 @@ public final class ConfigManager {
         writeJson(layoutFile, layout.toJson());
     }
 
-    private void loadMeta() {
-        readJson(metaFile).ifPresent(json -> {
-            try {
-                if (json.has("activeProfile")) {
-                    String name = sanitizeName(json.get("activeProfile").getAsString());
-                    if (name != null) activeProfile = name;
+    /** Returns true if meta.json named a valid active profile. */
+    private boolean loadMeta() {
+        Optional<JsonObject> read = readJson(metaFile);
+        if (read.isEmpty()) return false;
+        JsonObject json = read.get();
+        boolean named = false;
+        try {
+            if (json.has("activeProfile")) {
+                String name = sanitizeName(json.get("activeProfile").getAsString());
+                if (name != null) {
+                    activeProfile = name;
+                    named = true;
                 }
-                if (json.has("autoSave")) autoSave = json.get("autoSave").getAsBoolean();
-            } catch (RuntimeException e) {
-                Telemetric.LOGGER.warn("Malformed meta.json, using defaults", e);
             }
-        });
+            if (json.has("autoSave")) autoSave = json.get("autoSave").getAsBoolean();
+        } catch (RuntimeException e) {
+            Telemetric.LOGGER.warn("Malformed meta.json, using defaults", e);
+        }
+        return named;
+    }
+
+    /** The most recently written profile on disk (none on a fresh install). */
+    private Optional<String> newestProfile() {
+        if (!Files.isDirectory(profilesDir)) return Optional.empty();
+        try (Stream<Path> files = Files.list(profilesDir)) {
+            return files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
+                    .max(Comparator.comparingLong(p -> {
+                        try {
+                            return Files.getLastModifiedTime(p).toMillis();
+                        } catch (IOException e) {
+                            return 0L;
+                        }
+                    }))
+                    .map(p -> {
+                        String n = p.getFileName().toString();
+                        return sanitizeName(n.substring(0, n.length() - ".json".length()));
+                    });
+        } catch (IOException e) {
+            Telemetric.LOGGER.warn("Could not list profiles in {}", profilesDir, e);
+            return Optional.empty();
+        }
     }
 
     private void saveMeta() {
@@ -341,26 +490,58 @@ public final class ConfigManager {
     }
 
     private Optional<JsonObject> readJson(Path file) {
-        if (!Files.isRegularFile(file)) return Optional.empty();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            JsonElement element = JsonParser.parseReader(reader);
-            if (element != null && element.isJsonObject()) return Optional.of(element.getAsJsonObject());
-            Telemetric.LOGGER.warn("{} is not a JSON object", file);
-        } catch (IOException e) {
-            // a read error (file locked by another program…) says nothing about the content: keep the file as it is
-            Telemetric.LOGGER.error("Could not read {}", file, e);
-        } catch (RuntimeException e) {
-            Telemetric.LOGGER.error("Could not parse {}, backing it up", file, e);
-            AtomicFiles.backupCorrupt(file);
+        return Optional.ofNullable(read(file).json());
+    }
+
+    /**
+     * Reads a JSON object file. Broken content (bad JSON, not an object, empty, bad UTF-8) is moved aside as
+     * {@code .corrupt-<time>}. A read error (file locked by another program…) says nothing about the content, so the
+     * file is kept as it is; it's retried a few times first.
+     */
+    private ReadResult read(Path file) {
+        if (!Files.isRegularFile(file)) return new ReadResult(ReadState.MISSING, null);
+        Exception error = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                JsonElement element = JsonParser.parseReader(reader);
+                if (element != null && element.isJsonObject()) {
+                    return new ReadResult(ReadState.OK, element.getAsJsonObject());
+                }
+                return corrupt(file, new IllegalStateException("not a JSON object"));
+            } catch (CharacterCodingException e) {
+                return corrupt(file, e);
+            } catch (JsonIOException e) {
+                if (e.getCause() instanceof CharacterCodingException) return corrupt(file, e);
+                error = e; // an I/O error while parsing
+            } catch (IOException e) {
+                error = e;
+            } catch (RuntimeException e) {
+                return corrupt(file, e);
+            }
         }
-        return Optional.empty();
+        Telemetric.LOGGER.error("Could not read {}, keeping it as it is", file, error);
+        return new ReadResult(ReadState.UNREADABLE, null);
+    }
+
+    private static ReadResult corrupt(Path file, Exception e) {
+        Telemetric.LOGGER.error("Could not parse {}, backing it up", file, e);
+        AtomicFiles.backupCorrupt(file);
+        return new ReadResult(ReadState.CORRUPT, null);
     }
 
     private boolean writeJson(Path file, JsonObject json) {
         try {
             AtomicFiles.writeString(file, gson.toJson(json));
             return true;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             Telemetric.LOGGER.error("Could not write {}", file, e);
             return false;
         }

@@ -68,6 +68,7 @@ public final class Icons {
             case "UI + Tracking" -> "cat-tracking";
             case "Stats" -> "cat-stats";
             case "Social" -> "cat-social";
+            case "Test" -> "cat-test";
             case "Misc" -> "cat-misc";
             default -> null;
         };

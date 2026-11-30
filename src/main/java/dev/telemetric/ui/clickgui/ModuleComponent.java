@@ -369,6 +369,7 @@ public class ModuleComponent extends UIComponent {
             if (button == MouseButton.LEFT) {
                 if (ctx.ui().clickRipple.get()) ripple.start(mouseX, mouseY);
                 if (module.isToggleable()) module.toggleByUser();
+                else if (module.clickAction() != null) module.clickAction().run();
                 else if (ctx.hasSettingsWindow()) openWindow();
                 else if (hasQuick()) expanded = !expanded;
                 return true;

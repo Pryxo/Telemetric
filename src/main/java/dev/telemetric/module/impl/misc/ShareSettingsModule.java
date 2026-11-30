@@ -30,7 +30,7 @@ import java.util.zip.Inflater;
  * Generate packs the ticked modules' state ({@code Module#toJson}, without the personal keybind) into
  * {@code TLM1.<base64url(deflate(json))>} and copies it. Apply reads a pasted code and overwrites only the
  * modules that are in the code, and within them only the settings in the code. Every other module stays as it is.
- * Like any change, it gets saved with the active profile (auto-save) or on the next manual save.
+ * With auto-save on, the active profile is saved right after a successful apply; otherwise on the next manual save.
  */
 public final class ShareSettingsModule extends Module {
 
@@ -151,6 +151,7 @@ public final class ShareSettingsModule extends Module {
             Toasts.error(only == null ? "Nothing to apply from this code" : "Code has no settings for " + only.getName());
             return false;
         }
+        Telemetric.get().config().autoSaveProfile(); // on disk now, not only when the GUI closes
         String msg = "Applied " + applied + (applied == 1 ? " module" : " modules");
         if (!missing.isEmpty()) msg += " (" + missing.size() + " unknown skipped)";
         Toasts.success(msg);

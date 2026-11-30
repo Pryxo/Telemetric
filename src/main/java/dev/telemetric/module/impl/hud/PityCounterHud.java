@@ -52,6 +52,8 @@ public final class PityCounterHud extends LinesHudModule {
 
     /** Goes after the name of a drop that comes from a named mob instead of the boss (the wiki's footnote mark). */
     static final String MOB_MARK = "**";
+    /** Goes after the name of a drop whose pity comes from completing a puzzle yourself instead of the boss kill. */
+    static final String PUZZLE_MARK = "^";
     private static final long CONTEXT_MS = 500, RESET_CONFIRM_MS = 4000;
 
     private final NumberSetting bossRange = add(new NumberSetting("Boss Range",
@@ -61,6 +63,12 @@ public final class PityCounterHud extends LinesHudModule {
             "Item names longer than this are cut (0 = no names, counts only)", 15, 0, 30, 1));
     private final BooleanSetting showChance = add(new BooleanSetting("Show Chance",
             "Each item's drop chance per kill (%) after its name", true));
+    private final BooleanSetting lootBoostChance = add(new BooleanSetting("Apply Loot Boost",
+            "Show the chance with your Tab list loot boost applied (+1 = 1% more chance: 1% at +50 → 1.5%)", false)
+            .visibleWhen(showChance::get));
+    private final BooleanSetting top1Boost = add(new BooleanSetting("Top 1 Boost",
+            "Show the chance with the top-damage boost applied (×1.2, 20% more chance)", false)
+            .visibleWhen(showChance::get));
     private final BooleanSetting shinyCounts = add(new BooleanSetting("Shiny Counts",
             "Also show the separate pity of each item's shiny variant (in the shiny colours)", false));
     private final BooleanSetting separateShiny = add(new BooleanSetting("Separate Shiny",
@@ -247,14 +255,14 @@ public final class PityCounterHud extends LinesHudModule {
 
     /**
      * The non-shiny pity drops of these bosses, plus the drops of the dungeon's named mobs ({@link Drop#isMobDrop},
-     * e.g. Wild Wisps from Dyerftum Overlord), each once, in table order.
+     * e.g. Wild Wisps from Dyerftum Overlord) and puzzles ({@link Drop#isPuzzleDrop}), each once, in table order.
      */
     private static List<Drop> merged(List<BossLoot> bosses) {
         Map<String, Drop> out = new LinkedHashMap<>();
         for (BossLoot b : bosses) {
             List<Drop> pity = b.pityDrops();
             for (Drop d : b.drops()) {
-                if (!d.shiny() && (pity.contains(d) || d.isMobDrop())) out.putIfAbsent(d.key(), d);
+                if (!d.shiny() && (pity.contains(d) || d.isMobDrop() || d.isPuzzleDrop())) out.putIfAbsent(d.key(), d);
             }
         }
         return List.copyOf(out.values());
@@ -263,6 +271,8 @@ public final class PityCounterHud extends LinesHudModule {
 
     @Override
     protected List<Line> lines(boolean preview) {
+        chanceFactor = lootBoostChance.get() ? 1 + LootTracker.tabLootBoost() / 100.0 : 1;
+        if (top1Boost.get()) chanceFactor *= 1.2;
         List<Drop> drops = context.drops();
         if (drops.isEmpty()) return preview ? previewLines() : List.of();
         LootTable table = TelosData.LOOT.get();
@@ -271,11 +281,14 @@ public final class PityCounterHud extends LinesHudModule {
         for (Drop d : drops) {
             Drop shiny = shinyCounts.get() && LootTracker.shiniesDrop() ? table.shinyOf(d) : null;
             if (shiny == d) shiny = null;
-            row(lines, d.name(), d.isMobDrop() ? MOB_MARK : "", d.chance(), store.pity(d.key()), rarityColor(d), icon(d),
+            row(lines, d.name(), d.isMobDrop() ? MOB_MARK : d.isPuzzleDrop() ? PUZZLE_MARK : "", d.chance(), store.pity(d.key()), rarityColor(d), icon(d),
                     shiny == null ? null : shiny.chance(), shiny == null ? 0 : store.pity(shiny.key()), shiny == null ? null : icon(shiny));
         }
         return lines;
     }
+
+    /** Multiplier for shown chances: {@code 1 + tab loot boost / 100} with "Apply Loot Boost", else 1. Set per frame in {@link #lines}. */
+    private double chanceFactor = 1;
 
     /**
      * One item's row(s): {@code Name 1%: 52}. With a shiny variant it's either {@code Name 1% (0.03%): 52 (1994)} (the
@@ -313,9 +326,13 @@ public final class PityCounterHud extends LinesHudModule {
         out.add(new Line(label, count, rgb, 0, List.of(), icon).styledRuns(labelRuns, valueRuns));
     }
 
-    /** {@code prefix + "1%"} / {@code "0.033%"} (2–3 significant digits), or "" when it's off or unknown. */
+    /**
+     * {@code prefix + "1%"} / {@code "0.033%"} (2–3 significant digits), or "" when it's off or unknown. With
+     * "Apply Loot Boost" the chance is scaled by {@link #chanceFactor} (capped at 100%).
+     */
     private String chanceText(String prefix, double percent) {
         if (!showChance.get() || percent <= 0) return "";
+        percent = Math.min(100, percent * chanceFactor);
         BigDecimal v = BigDecimal.valueOf(percent).round(new MathContext(percent >= 1 ? 3 : 2, RoundingMode.HALF_UP));
         return prefix + v.stripTrailingZeros().toPlainString() + "%";
     }

@@ -9,6 +9,7 @@ import dev.telemetric.data.Names;
 import dev.telemetric.data.TelosData;
 import dev.telemetric.dungeon.Point;
 import dev.telemetric.game.ChatAdapter;
+import dev.telemetric.game.DungeonAdapter;
 import dev.telemetric.game.PlayerAdapter;
 import dev.telemetric.game.WorldLabelAdapter;
 import dev.telemetric.game.WorldRenderAdapter;
@@ -48,6 +49,9 @@ public final class WaypointsModule extends Module {
     private static final String STYLE_ICON = "Icon", STYLE_TEXT = "Text", STYLE_BOTH = "Both";
     /** Waypoints fade in over FADE blocks past Hide Within; far ones are pulled in to MAX_DRAW (same spot on screen). */
     private static final double FADE = 50, MAX_DRAW = 192, LOOK_DOT = 0.995;
+    /** Radiant Isles points this close (blocks, horizontal) show even outside its zone/region. */
+    private static final double NEAR = 2000;
+    private static final String NEAR_ZONE = "Radiant Isles", NEAR_REGION = "radiant_isles";
 
     private final BooleanSetting beams = add(new BooleanSetting("Beams", "Light beam above each waypoint", true));
     private final ModeSetting style = add(new ModeSetting("Style",
@@ -153,28 +157,46 @@ public final class WaypointsModule extends Module {
         current = List.of();
     }
 
-    /** @param region your map region, or null without map data (then only live bosses) */
+    /**
+     * Points need your zone/region, except Radiant Isles points within {@link #NEAR} blocks (horizontal):
+     * walking out of the isles keeps its nearby waypoints.
+     *
+     * @param region your map region, or null without map data (then only live bosses and near points)
+     */
     private List<Wp> collect(MapTable.Region region) {
         List<Wp> out = new ArrayList<>();
-        // live: the tracker's bosses of the place you're in
+        Point me = DungeonAdapter.playerPos();
+        // live: the tracker's bosses of the place you're in (or near you)
         BossTable table = TelosData.BOSSES.get();
         String zone = table.zoneOf(PlayerAdapter.locationName());
         for (Tracked t : tracker.all()) {
-            String bossZone = table.zoneOf(t.boss);
-            if (zone == null ? bossZone != null : !zone.equals(bossZone)) continue;
             if (t.spot() == null || !liveOn(t) || !stateShown(t)) continue;
             Spot s = t.spot();
-            out.add(new Wp(s.x() + 0.5, s.y(), s.z() + 0.5, t.name, t.boss.icon().isEmpty() ? null : t.boss.icon(),
-                    stateColor(t), t));
+            double x = s.x() + 0.5, z = s.z() + 0.5;
+            String bossZone = table.zoneOf(t.boss);
+            boolean sameZone = zone == null ? bossZone == null : zone.equals(bossZone);
+            if (!sameZone && !(NEAR_ZONE.equals(bossZone) && near(me, x, z))) continue;
+            out.add(new Wp(x, s.y(), z, t.name, t.boss.icon().isEmpty() ? null : t.boss.icon(), stateColor(t), t));
         }
-        // static: the map points of this region
-        if (region == null) return List.copyOf(out);
+        // static: the map points of this region (or near you)
         for (Entry e : WaypointCatalog.all()) {
-            if (e.live() || !e.region().equals(region.id()) || !points.isOn(e.key(), e.defaultOn())) continue;
+            if (e.live() || !points.isOn(e.key(), e.defaultOn())) continue;
+            boolean sameRegion = region != null && e.region().equals(region.id());
+            if (!sameRegion && !NEAR_REGION.equals(e.region())) continue;
             ColorSetting color = pointColors.getOrDefault(e.category().id(), fallbackColor);
-            for (MapMarkerTable.Spot s : e.spots()) out.add(new Wp(s.x(), s.y(), s.z(), e.name(), e.icon(), color, null));
+            for (MapMarkerTable.Spot s : e.spots()) {
+                if (!sameRegion && !near(me, s.x(), s.z())) continue;
+                out.add(new Wp(s.x(), s.y(), s.z(), e.name(), e.icon(), color, null));
+            }
         }
         return List.copyOf(out);
+    }
+
+    /** Horizontal only: the Shadowlands lie under the main map, so height must not count. */
+    private static boolean near(Point me, double x, double z) {
+        if (me == null) return false;
+        double dx = me.x() - x, dz = me.z() - z;
+        return dx * dx + dz * dz <= NEAR * NEAR;
     }
 
     /** The Points switch of a tracked boss (or of its fixed marker). */

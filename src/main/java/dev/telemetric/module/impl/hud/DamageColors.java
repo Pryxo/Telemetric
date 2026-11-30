@@ -15,9 +15,10 @@ import java.util.List;
 /**
  * The "Damage Colors" dropdown of one module: the toggle itself, a "Use Default" switch and one colour (solid or
  * gradient) per damage tier. With Use Default on, the hits keep the fixed {@link DamageTiers} scale (shiny at 1k);
- * with it off, each tier uses its own colour setting. Tier 0 (below 50) is never coloured here.
+ * with it off, each tier uses its own colour setting. Tier 0 (below 50) is never coloured here. Used by the DPS Meter,
+ * the DPS Log and the Boss Stage Tracker (each has its own set).
  */
-final class DamageColors {
+public final class DamageColors {
 
     private final GroupToggleSetting toggle;
     private final BooleanSetting useDefault;
@@ -25,7 +26,7 @@ final class DamageColors {
     private final ColorSetting[] colors = new ColorSetting[DamageTiers.TOP];
     private final List<Setting<?>> children = new ArrayList<>();
 
-    DamageColors(GroupToggleSetting toggle) {
+    public DamageColors(GroupToggleSetting toggle) {
         this.toggle = toggle;
         useDefault = toggle.child(new BooleanSetting("Use Default Colors",
                 "Keep the built-in damage scale (shiny at 1k). Turn off to pick your own colour or gradient per tier",
@@ -44,11 +45,11 @@ final class DamageColors {
     }
 
     /** The settings to register right after the toggle, in order. */
-    List<Setting<?>> children() {
+    public List<Setting<?>> children() {
         return children;
     }
 
-    boolean enabled() {
+    public boolean enabled() {
         return toggle.get();
     }
 
@@ -66,8 +67,13 @@ final class DamageColors {
         return Gradient.of(argb).withFlow(2);
     }
 
+    /** The raw damage tier of an amount (0 below 50, {@code DamageTiers.TOP} at 1k+). */
+    public static int tierOf(double amount) {
+        return DamageTiers.tier(amount);
+    }
+
     /** The tier the colours apply to: the hit's tier while the toggle is on, else 0. */
-    int tier(int tier) {
+    public int tier(int tier) {
         return enabled() ? tier : 0;
     }
 
@@ -78,10 +84,10 @@ final class DamageColors {
         return colors[Math.min(tier, DamageTiers.TOP) - 1].get();
     }
 
-    /** The tier's colour as a ramp (gradients kept), or null for "no damage colour". */
-    ColorRamp ramp(int tier) {
+    /** The tier's colour as a ramp (gradients kept, default 1k+ = moving shiny), or null for "no damage colour". */
+    public ColorRamp ramp(int tier) {
         if (tier <= 0) return null;
-        if (useDefault.get()) return ColorRamp.solid(DamageTiers.color(tier));
+        if (useDefault.get()) return tier >= DamageTiers.TOP ? ShinyColors.RAMP : ColorRamp.solid(DamageTiers.color(tier));
         return colors[Math.min(tier, DamageTiers.TOP) - 1];
     }
 

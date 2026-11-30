@@ -12,6 +12,7 @@ import dev.telemetric.hud.Numbers;
 import dev.telemetric.input.InputUtil;
 import dev.telemetric.module.Category;
 import dev.telemetric.module.Module;
+import dev.telemetric.module.impl.hud.DamageColors;
 import dev.telemetric.module.impl.hud.DpsMeterHud;
 import dev.telemetric.setting.Setting;
 import dev.telemetric.setting.impl.BooleanSetting;
@@ -212,6 +213,11 @@ public final class BossStageTrackerModule extends Module {
     private final BooleanSetting hideDpsHud = add(new BooleanSetting("Hide DPS HUD",
             "Hide the DPS Meter HUD element while a boss is tracked here (the stats are on the label instead)", true)
             .visibleWhen(this::anyDpsLine));
+    private final GroupToggleSetting tierColors = add(new GroupToggleSetting("Damage Colors",
+            "Colour the Peak DPS / Max Hit / Last Hit lines by size (50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k)."
+                    + " Right-click for your own colours per tier", true).visibleWhen(this::anyDpsHitLine));
+    private final DamageColors damageColors = new DamageColors(tierColors);
+    { damageColors.children().forEach(this::add); }
 
     private final BooleanSetting showDamageable = add(new BooleanSetting("Show Vulnerable",
             "Also show the stage badge while the boss can be damaged", true));
@@ -249,6 +255,9 @@ public final class BossStageTrackerModule extends Module {
     private record DpsLook(LineStyle style, ColorSetting color, BooleanSetting damageColors) {}
 
     /** DPS stat line → its own style section ("DPS Line Style", "Peak DPS Line Style", …). */
+    /** The DPS stats whose value has a damage tier (the others are never damage-coloured). */
+    private static final List<String> HIT_STATS = List.of(DpsMeterHud.PEAK, DpsMeterHud.MAX_HIT, DpsMeterHud.LAST_HIT);
+
     private final Map<BooleanSetting, DpsLook> dpsLooks = new HashMap<>();
     {
         for (BooleanSetting line : dpsLines) {
@@ -259,8 +268,8 @@ public final class BossStageTrackerModule extends Module {
             ColorSetting color = add(g.child(new ColorSetting(s + " Color", "Colour of the " + s + " line", 0xFFF5A524,
                     false).withLabel("Color")));
             BooleanSetting damage = add(g.child(new BooleanSetting(s + " Damage Colors",
-                    "Use the stat's damage colour (when the DPS Meter's Damage Colors is on; Peak DPS / Max / Last Hit) instead of the colour above",
-                    true).withLabel("Damage Colors")));
+                    "Colour this line by hit size (the module's Damage Colors) instead of the colour above",
+                    true).withLabel("Damage Colors").visibleWhen(() -> HIT_STATS.contains(s) && tierColors.get())));
             dpsLooks.put(line, new DpsLook(look, color, damage));
         }
     }
@@ -392,6 +401,11 @@ public final class BossStageTrackerModule extends Module {
         return false;
     }
 
+    /** True while a line that can take a damage colour (Peak DPS / Max Hit / Last Hit) is on. */
+    private boolean anyDpsHitLine() {
+        return peakLine.get() || maxHitLine.get() || lastHitLine.get();
+    }
+
     /** True while the DPS Meter HUD element should hide: a boss is tracked and its label carries DPS stats. */
     public boolean hidesDpsHud() {
         return isEnabled() && anyDpsLine() && hideDpsHud.get() && !stages.isEmpty();
@@ -435,7 +449,8 @@ public final class BossStageTrackerModule extends Module {
                 DpsMeterHud.Row r = dps.get(b.getName());
                 if (r == null) continue;
                 DpsLook look = dpsLooks.get(b);
-                ColorRamp color = look.damageColors().get() && r.color() != null ? r.color() : look.color();
+                ColorRamp tier = look.damageColors().get() ? damageColors.ramp(damageColors.tier(r.tier())) : null;
+                ColorRamp color = tier != null ? tier : look.color();
                 rows.add(new Row(look.style().fill(r.label() + " " + r.value(), r.value()), look.style(), color, b, 0));
             }
         }
@@ -597,12 +612,13 @@ public final class BossStageTrackerModule extends Module {
             if (!anyDpsLine()) return Map.of();
             Map<String, DpsMeterHud.Row> live = Telemetric.get().modules().get(DpsMeterHud.class).allStatRows();
             if (!live.isEmpty()) return live;
+            // hit values spread over the damage tiers so the Damage Colors show in the preview
             return Map.of(
-                    DpsMeterHud.DPS, new DpsMeterHud.Row(DpsMeterHud.DPS, "48.2k"),
-                    DpsMeterHud.PEAK, new DpsMeterHud.Row(DpsMeterHud.PEAK, "61.5k"),
-                    DpsMeterHud.MAX_HIT, new DpsMeterHud.Row(DpsMeterHud.MAX_HIT, "212k"),
-                    DpsMeterHud.LAST_HIT, new DpsMeterHud.Row(DpsMeterHud.LAST_HIT, "31.7k"),
-                    DpsMeterHud.TOTAL, new DpsMeterHud.Row(DpsMeterHud.TOTAL, "1.24M"),
+                    DpsMeterHud.DPS, new DpsMeterHud.Row(DpsMeterHud.DPS, "512"),
+                    DpsMeterHud.PEAK, new DpsMeterHud.Row(DpsMeterHud.PEAK, "1,240", DamageColors.tierOf(1240)),
+                    DpsMeterHud.MAX_HIT, new DpsMeterHud.Row(DpsMeterHud.MAX_HIT, "640", DamageColors.tierOf(640)),
+                    DpsMeterHud.LAST_HIT, new DpsMeterHud.Row(DpsMeterHud.LAST_HIT, "230", DamageColors.tierOf(230)),
+                    DpsMeterHud.TOTAL, new DpsMeterHud.Row(DpsMeterHud.TOTAL, "18,352"),
                     DpsMeterHud.HITS, new DpsMeterHud.Row(DpsMeterHud.HITS, "57"));
         }
 

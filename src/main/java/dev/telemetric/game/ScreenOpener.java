@@ -5,6 +5,7 @@ import dev.telemetric.ui.confirm.Confirm;
 import dev.telemetric.ui.confirm.ConfirmScreen;
 import dev.telemetric.ui.hud.HudEditorScreen;
 import dev.telemetric.ui.profile.ProfileScreen;
+import dev.telemetric.ui.sound.SoundEditorScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -26,6 +27,11 @@ public final class ScreenOpener {
 
     public static void hudEditor() {
         pending = () -> new HudEditorScreen(false);
+    }
+
+    /** {@code /tm sounds}: the Sound Editor. */
+    public static void soundEditor() {
+        pending = () -> new SoundEditorScreen(false);
     }
 
     /** {@code /profile <name>}: the Telos profile viewer. */

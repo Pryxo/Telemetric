@@ -250,6 +250,9 @@ public abstract class Module implements JsonSerializable {
     public Category getCategory() { return category; }
     public boolean isToggleable() { return toggleable; }
 
+    /** What a left-click on a non-toggleable module's row does instead of opening its Settings window (null = that). */
+    public Runnable clickAction() { return null; }
+
     /** Override this to hide a module from the ClickGUI. It still loads and saves. */
     public boolean isVisibleInGui() { return true; }
 
