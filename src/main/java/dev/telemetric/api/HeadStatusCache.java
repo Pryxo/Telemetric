@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HeadStatusCache {
 
     /** How long one player's status is kept before it is asked for again. */
-    public static final long TTL_MS = 5 * 60_000L;
+    public static final long TTL_MS = 60_000L;
     /** How often the loaded players are checked for missing or stale statuses (cheap: only reads the cache). */
     public static final long SCAN_MS = 250L;
     /** How long newly due players are collected before one bulk request goes out (a crowd loading together). */
