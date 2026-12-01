@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class TelemetricServer {
 
-    public static final String URL = "ws://152.70.3.141:2112/ws";
+    public static final String URL = "wss://api.pryxo.dev/ws";
     private static final int PROTOCOL = 1;
     private static final long BACKOFF_MIN_MS = 2_000, BACKOFF_MAX_MS = 60_000;
     /** A connection that stayed up this long resets the backoff. */

@@ -72,8 +72,30 @@ public final class InputUtil {
     /** Fed by every mouse button event, in game and in screens. */
     public static void onMouseButton(int button, boolean down) {
         if (button < 0 || button >= 64) return;
-        if (down) heldMouse |= 1L << button;
-        else heldMouse &= ~(1L << button);
+        if (down) {
+            heldMouse |= 1L << button;
+            countPress(mouseCode(button));
+        } else heldMouse &= ~(1L << button);
+    }
+
+    /** Press counter per bind code (keys and mouse buttons), so a tap shorter than a tick isn't lost by tick polling. */
+    private static final java.util.Map<Integer, Integer> PRESSES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Fed by every keyboard event ({@code KeyboardHandlerMixin}), in game and in screens. Repeats are not presses. */
+    public static void onKey(int key, boolean press) {
+        if (press && key >= 0) countPress(key);
+    }
+
+    private static void countPress(int code) {
+        PRESSES.merge(code, 1, Integer::sum);
+    }
+
+    /**
+     * How often the key / mouse button behind {@code code} went down so far. Compare with the value from last tick:
+     * a change means it was pressed in between, even if it is already released again.
+     */
+    public static int pressCount(int code) {
+        return PRESSES.getOrDefault(code, 0);
     }
 
     /**
