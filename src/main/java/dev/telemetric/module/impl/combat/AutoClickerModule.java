@@ -27,6 +27,9 @@ public final class AutoClickerModule extends Module {
     private final NumberSetting primedDelay = add(new NumberSetting("Primed Delay",
             "Extra ticks to wait after Primed is ready, for high ping (0 = none)", 0, 0, 6, 1));
 
+    private final BooleanSetting rightClick = add(new BooleanSetting("Right Click",
+            "Also spam right click (use item) every tick while the use key is held - no checks", false));
+
     public AutoClickerModule() {
         super("Auto Clicker", "Hold attack to keep attacking (one swing per tick)", Category.COMBAT);
         swapResetsPrimed.visibleWhen(waitForPrimed::get);
@@ -35,6 +38,7 @@ public final class AutoClickerModule extends Module {
 
     @Override
     public void onTick() {
+        if (rightClick.get() && PlayerAdapter.isUseKeyHeld()) PlayerAdapter.useMainHand();
         if (!PlayerAdapter.isAttackKeyHeld()) return;
         ItemInfo main = CombatAdapter.mainHand();
         if (weaponsOnly.get() && (main == null || main.kind() != Kind.WEAPON)) return;

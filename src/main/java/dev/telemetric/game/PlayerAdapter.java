@@ -80,6 +80,19 @@ public final class PlayerAdapter {
         return mc.screen == null && mc.options.keyAttack.isDown();
     }
 
+    /** True while the use (right-click) key is held in game (no screen open). */
+    public static boolean isUseKeyHeld() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.screen == null && mc.options.keyUse.isDown();
+    }
+
+    /** Uses the main-hand item once (sends the use-item packet), like a right click into the air. */
+    public static void useMainHand() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = player();
+        if (p != null && mc.gameMode != null) mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
+    }
+
     /** Swings the main hand. This sends the swing packet, which Telos fires weapons on. */
     public static void swingMainHand() {
         LocalPlayer p = player();
