@@ -142,6 +142,20 @@ public final class WayfinderModule extends Module {
     private static final int MAX_EXTRA_MOB_ROUTES = 5;
     private final NumberSetting scanSpeed = add(mobMarker.child(new NumberSetting("Scan Speed",
             "Speed of the ring sweep (also follows Interface → Anim Speed)", 1, 0.25, 3, 0.05).withSuffix("x")));
+    private final GroupSetting orbs = add(new GroupSetting("Key Orbs",
+            "Mark the coloured key orbs through walls (found from their particles, also from far away)"));
+    private final BooleanSetting showOrbs = add(orbs.child(new BooleanSetting("Show Orbs",
+            "Draw a spinning ring sphere on every key orb, visible through blocks", true)));
+    private final BooleanSetting orbBeam = add(orbs.child(new BooleanSetting("Orb Beam",
+            "A light beam rising from each orb, so it reads from across the dungeon", true)));
+    private final ColorSetting orbGreen = add(orbs.child(new ColorSetting("Green Orb",
+            "Marker colour of the green orb", 0xFF5CFF6B)));
+    private final ColorSetting orbRed = add(orbs.child(new ColorSetting("Red Orb",
+            "Marker colour of the red orb", 0xFFFF4E4E)));
+    private final ColorSetting orbYellow = add(orbs.child(new ColorSetting("Yellow Orb",
+            "Marker colour of the yellow orb", 0xFFFFE04A)));
+    private final BooleanSetting routeOrbs = add(orbs.child(new BooleanSetting("Route To Orbs",
+            "Show and route to one orb at a time: the first in unlock order (green, red, yellow) you can walk to", false)));
     private final MultiChoiceSetting blacklist = add(new MultiChoiceSetting("Blacklist",
             "Dungeons where the Wayfinder stays off", this::blacklistOptions));
     private final ActionSetting blacklistCurrent = add(new ActionSetting("Blacklist Current",
@@ -157,7 +171,7 @@ public final class WayfinderModule extends Module {
      * closest reachable spot. Nothing is ever drawn through blocks.
      */
     private record Route(List<Point> sharp, List<Point> clean, Point target, boolean boss, Hole hole, boolean complete,
-                         boolean mob) {}
+                         boolean mob, DungeonAdapter.OrbColour orb) {}
 
     private volatile Route route;
     /** With Route All Mobs on and a clear mob route: one more route to each other clear mob. */
@@ -275,9 +289,13 @@ public final class WayfinderModule extends Module {
         boolean wantMobs = mode == Target.AUTO || mode == Target.CLEAR_MOBS;
         boolean wantBoss = mode == Target.AUTO || mode == Target.BOSS_DROP;
         List<Point> mobs = wantMobs ? tracker.goals() : List.of();
-        String key = mode + "|" + routeAllMobs.get() + "|" + targetsKey(treasures) + "|" + mobsKey(mobs) + "|"
+        List<DungeonAdapter.KeyOrb> orbList = routeOrbs.get() ? DungeonAdapter.openOrbs() : List.of();
+        StringBuilder orbKey = new StringBuilder();
+        for (DungeonAdapter.KeyOrb o : orbList)
+            orbKey.append(o.colour()).append('@').append(Math.round(o.x())).append(',').append(Math.round(o.z())).append(';');
+        String key = orbKey + "|" + mode + "|" + routeAllMobs.get() + "|" + targetsKey(treasures) + "|" + mobsKey(mobs) + "|"
                 + (hole == null ? "-" : hole.minX() + "," + hole.minZ() + "," + hole.y());
-        if (!(wantTreasure && !treasures.isEmpty()) && mobs.isEmpty() && !(wantBoss && hole != null)) {
+        if (orbList.isEmpty() && !(wantTreasure && !treasures.isEmpty()) && mobs.isEmpty() && !(wantBoss && hole != null)) {
             clearRoute();
             plannedKey = key;
             return;
@@ -305,7 +323,8 @@ public final class WayfinderModule extends Module {
         job = tracker.worker().submit(() -> {
             try {
                 java.util.function.BooleanSupplier cancelled = () -> tracker.generation() != generation;
-                Route r = plan(map, from, mode, goals, mobGoals, goalHole, cancelled);
+                Route r = orbRoute(map, from, orbList, cancelled);
+                if (r == null && !cancelled.getAsBoolean()) r = plan(map, from, mode, goals, mobGoals, goalHole, cancelled);
                 List<Route> extra = new ArrayList<>();
                 if (all && r != null && r.mob()) {
                     for (Point m : mobGoals) {
@@ -405,6 +424,24 @@ public final class WayfinderModule extends Module {
     private static boolean sameDrop(Hole a, Hole b) {
         return b != null && Math.abs(a.centerX() - b.centerX()) <= 4 && Math.abs(a.centerZ() - b.centerZ()) <= 4
                 && Math.abs(a.y() - b.y()) <= 3;
+    }
+
+    /**
+     * Key orbs in unlock order (green, red, yellow): the first one you can walk to wins, so a later orb only shows once
+     * the earlier ones are gone or their way is open. If none is walkable, the partial route to the first one.
+     */
+    private static Route orbRoute(DungeonMap map, long start, List<DungeonAdapter.KeyOrb> orbs,
+                                  java.util.function.BooleanSupplier cancelled) {
+        Route first = null;
+        for (DungeonAdapter.KeyOrb o : orbs) {
+            Route r = pointRoute(map, start, List.of(new Point(o.x(), o.y(), o.z())), false, cancelled);
+            if (cancelled.getAsBoolean()) return null;
+            if (r == null) continue;
+            r = new Route(r.sharp(), r.clean(), r.target(), false, null, r.complete(), false, o.colour());
+            if (r.complete()) return r;
+            if (first == null) first = r;
+        }
+        return first;
     }
 
     private static Route plan(DungeonMap map, long start, Target mode, List<Point> treasures, List<Point> mobs,
@@ -516,7 +553,7 @@ public final class WayfinderModule extends Module {
             if (onFloor.distanceSq(last.x(), last.y(), last.z()) > 0.25) sharp.add(onFloor);
         }
         List<Point> clean = PathGeometry.rounded(sharp);
-        return new Route(List.copyOf(sharp), List.copyOf(clean), target, boss, hole, complete, mob);
+        return new Route(List.copyOf(sharp), List.copyOf(clean), target, boss, hole, complete, mob, null);
     }
 
     /** Standable cells within 2 blocks of a treasure, since it usually sits on or in a block. */
@@ -639,6 +676,7 @@ public final class WayfinderModule extends Module {
         if (!isEnabled() || !DungeonAdapter.isInDungeon()) return;
         DungeonTracker tracker = DungeonTracker.get();
         if (showPads.get()) drawPads(sink, tracker);
+        if (showOrbs.get()) drawOrbs(sink);
         Route r = route;
         Point player = DungeonAdapter.playerPos();
         boolean markAll = markAllMobs.get() && tracker.hasGoal() && tracker.isMapped()
@@ -671,7 +709,7 @@ public final class WayfinderModule extends Module {
             pts = walk;
         }
         pts = trimEnd(pts, lineEndGap.get());
-        ColorSetting ramp = r.boss() ? bossColor : r.mob() ? mobColor : treasureColor;
+        ColorSetting ramp = r.orb() != null ? orbSetting(r.orb()) : r.boss() ? bossColor : r.mob() ? mobColor : treasureColor;
         // a gradient runs along the route (you = start, target = end); the target marker uses the end colour
         int color = ramp.at(1);
         float w = (float) (double) lineWidth.get();
@@ -710,7 +748,9 @@ public final class WayfinderModule extends Module {
         }
         // If it's not complete (sealed off or unexplored), the route stops where the open way ends, never a line through
         // blocks. The target marker still shows where to go.
-        if (r.boss()) drawBossMark(sink, bossMark, color, w, tw);
+        if (r.orb() != null) {
+            if (!showOrbs.get()) drawTreasure(sink, r.target(), color, w, tw); // else the orb marker is already there
+        } else if (r.boss()) drawBossMark(sink, bossMark, color, w, tw);
         else if (r.mob()) drawMobTarget(sink, r.target(), bodies, markAll, color, w, tw);
         else drawTreasure(sink, r.target(), color, w, tw);
     }
@@ -923,6 +963,61 @@ public final class WayfinderModule extends Module {
     }
 
     private static final double TREASURE_HALO = 0.85;
+    private static final double ORB_RADIUS = 0.6;
+
+    private ColorSetting orbSetting(DungeonAdapter.OrbColour c) {
+        return switch (c) {
+            case GREEN -> orbGreen;
+            case RED -> orbRed;
+            case YELLOW -> orbYellow;
+        };
+    }
+
+
+    /** Key orbs: three spinning rings (a wire sphere) around each orb, plus an optional beam; always through walls. */
+    private void drawOrbs(WorldRenderAdapter.LineSink sink) {
+        // with Route To Orbs on, only the orb you can go to now is marked (green, then red, then yellow)
+        Route cur = route;
+        List<DungeonAdapter.KeyOrb> list = DungeonAdapter.keyOrbs();
+        if (routeOrbs.get()) {
+            if (cur == null || cur.orb() == null) return;
+            list = list.stream().filter(o -> o.colour() == cur.orb()).toList();
+        }
+        if (list.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        int pulseMs = Durations.loop(Durations.AMBIENT_LOOP);
+        int spinMs = (int) Math.round(Durations.loop(Durations.TREASURE_SPIN_LOOP) / spinSpeed.get());
+        double pulse = 0.5 + 0.5 * Math.sin(phase(now, pulseMs) * Math.PI * 2);
+        double spin = phase(now, spinMs) * Math.PI * 2;
+        float w = (float) (double) lineWidth.get();
+        for (DungeonAdapter.KeyOrb o : list) {
+            int base = orbSetting(o.colour()).at(1);
+            double x = o.x(), y = o.y(), z = o.z(), r = ORB_RADIUS * (0.95 + 0.1 * pulse);
+            int n = 28;
+            for (int i = 0; i < n; i++) {
+                double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
+                double c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+                // equator
+                sink.line(x + c0 * r, y, z + s0 * r, x + c1 * r, y, z + s1 * r, base, w, true);
+                // two meridians, turning
+                for (int m = 0; m < 2; m++) {
+                    double yaw = spin + m * Math.PI / 2, cy = Math.cos(yaw), sy = Math.sin(yaw);
+                    sink.line(x + c0 * r * cy, y + s0 * r, z + c0 * r * sy,
+                            x + c1 * r * cy, y + s1 * r, z + c1 * r * sy, base, w, true);
+                }
+            }
+            if (orbBeam.get()) {
+                double beam = beamHeight.get(), bw = 0.12 + 0.04 * pulse;
+                int segs = 8;
+                for (int i = 0; i < segs; i++) {
+                    double y0 = y + r + i * beam / segs, y1 = y + r + (i + 1) * beam / segs;
+                    int c = ColorUtil.fade(base, 1 / 255.0 * (int) (110 * (1 - i / (double) segs) * (0.7 + 0.3 * pulse)));
+                    sink.quad(x - bw, y0, z, x + bw, y0, z, x + bw, y1, z, x - bw, y1, z, c, true);
+                    sink.quad(x, y0, z - bw, x, y0, z + bw, x, y1, z + bw, x, y1, z - bw, c, true);
+                }
+            }
+        }
+    }
 
     /** 0..1 position in a loop of {@code periodMs}; 0 when the loop is off. */
     private static double phase(long now, int periodMs) {

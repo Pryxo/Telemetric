@@ -10,6 +10,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.DustColorTransitionOptions;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.resources.Identifier;
@@ -72,6 +73,7 @@ public final class DungeonAdapter {
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             if (active) enqueue(chunk.getPos().x(), chunk.getPos().z());
         });
+        dev.telemetric.chat.ChatBus.on(ORB_DISSIPATED, m -> onOrbDissipated(m.group("colour")));
     }
 
     private static ClientLevel level() {
@@ -309,7 +311,12 @@ public final class DungeonAdapter {
      * white in Frozen Ruins (spread over about 3×3 blocks, 0..2.5 above the floor).
      */
     public static void onParticles(ParticleOptions options, double x, double y, double z) {
-        if (!active || !(options instanceof DustParticleOptions dust)) return;
+        if (!active) return;
+        if (options instanceof DustColorTransitionOptions t) {
+            onOrbParticle(t, x, y, z);
+            return;
+        }
+        if (!(options instanceof DustParticleOptions dust)) return;
         Vector3f c = dust.getColor();
         if (!isPadColour(c.x(), c.y(), c.z())) return;
         long key = Cell.pack((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
@@ -339,6 +346,143 @@ public final class DungeonAdapter {
     static boolean isPadWhite(float r, float g, float b) {
         float lo = Math.min(r, Math.min(g, b)), hi = Math.max(r, Math.max(g, b));
         return lo >= 0.55f && hi - lo <= 0.15f;
+    }
+
+    // ---- key orbs ----
+
+    /** Colour of a key orb (Corsair's Conductorium: green, red and yellow). */
+    public enum OrbColour { GREEN, RED, YELLOW }
+
+    /** A key orb found from its particles: centre of its particle cloud, and when it last emitted. */
+    public record KeyOrb(OrbColour colour, double x, double y, double z, long lastSeenMs) {}
+
+    /** Particle packets an orb needs before it shows (filters out one-off transition dust). */
+    private static final int ORB_MIN_HITS = 3;
+    /** Packets closer than this to a known orb of the same colour belong to it. */
+    private static final double ORB_MERGE = 2.5;
+    /** An orb that sent nothing for this long while the player is within {@link #ORB_GONE_RANGE} is gone. */
+    private static final long ORB_GONE_MS = 4000;
+    private static final double ORB_GONE_RANGE = 40;
+
+    private static final class OrbTrack {
+        final OrbColour colour;
+        double x, y, z;
+        int hits;
+        long lastSeen;
+
+        OrbTrack(OrbColour colour, double x, double y, double z) {
+            this.colour = colour;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+
+    private static final List<OrbTrack> ORBS = new ArrayList<>();
+    private static Object orbLevel;
+    private static final java.util.EnumSet<OrbColour> ORBS_TAKEN = java.util.EnumSet.noneOf(OrbColour.class);
+
+    /**
+     * "Green orb has been dissipated (1/3)": one bold run (the grey "(n/3)" inherits bold), checked in game
+     * 2026-12-02. Marks that orb, and every orb before it in the unlock order, as collected right away.
+     */
+    private static final dev.telemetric.chat.ChatPattern ORB_DISSIPATED = dev.telemetric.chat.ChatPattern
+            .builder("Key orb dissipated", "(?<colour>Green|Red|Yellow) orb has been dissipated \\(\\d+/\\d+\\)")
+            .run(".+", dev.telemetric.chat.ChatPattern.BOLD)
+            .build();
+
+    private static void onOrbDissipated(String name) {
+        OrbColour colour = OrbColour.valueOf(name.toUpperCase(java.util.Locale.ROOT));
+        resetOrbsOnNewLevel();
+        for (OrbColour c : OrbColour.values()) if (c.ordinal() <= colour.ordinal()) ORBS_TAKEN.add(c);
+        ORBS.removeIf(o -> ORBS_TAKEN.contains(o.colour));
+    }
+
+    /** Known orbs not collected yet, in unlock order (green unlocks red, red unlocks yellow). */
+    public static List<KeyOrb> openOrbs() {
+        List<KeyOrb> out = new ArrayList<>(keyOrbs());
+        out.removeIf(o -> ORBS_TAKEN.contains(o.colour()));
+        out.sort(java.util.Comparator.comparingInt(o -> o.colour().ordinal()));
+        return out;
+    }
+
+    /**
+     * Key orbs are ModelEngine models ({@code modelengine:keyorbgreen/…}) that the client only loads up close, but the
+     * server sends their particles from much further away: {@code minecraft:dust_color_transition} from the orb's
+     * colour to blue (checked in game 2026-12-02: green from about (0.4, 0.53, 0.2), red from about (0.7, 0.2, 0.2),
+     * yellow from about (0.9, 0.68, 0.2), all to (0, 0, ~0.7)). So the particles locate them.
+     */
+    private static void onOrbParticle(DustColorTransitionOptions t, double x, double y, double z) {
+        Vector3f to = t.getToColor();
+        if (to.x() > 0.15f || to.y() > 0.15f || to.z() < 0.3f) return;
+        Vector3f from = t.getFromColor();
+        OrbColour colour = orbColour(from.x(), from.y(), from.z());
+        if (colour == null) return;
+        resetOrbsOnNewLevel();
+        OrbTrack hit = null;
+        double best = ORB_MERGE * ORB_MERGE;
+        for (OrbTrack o : ORBS) {
+            if (o.colour != colour) continue;
+            double dx = o.x - x, dy = o.y - y, dz = o.z - z, d = dx * dx + dy * dy + dz * dz;
+            if (d <= best) {
+                best = d;
+                hit = o;
+            }
+        }
+        if (hit == null) {
+            hit = new OrbTrack(colour, x, y, z);
+            ORBS.add(hit);
+        } else {
+            double k = 1.0 / Math.min(hit.hits + 1, 20); // running mean, settling after 20 packets
+            hit.x += (x - hit.x) * k;
+            hit.y += (y - hit.y) * k;
+            hit.z += (z - hit.z) * k;
+        }
+        hit.hits++;
+        hit.lastSeen = System.currentTimeMillis();
+    }
+
+    /** Orb colour from the transition's start colour, or null (not an orb colour). */
+    static OrbColour orbColour(float r, float g, float b) {
+        if (r >= 1.6f * g && r >= 1.6f * b && r >= 0.3f) return OrbColour.RED;
+        if (g >= 1.15f * r && g >= 1.6f * b && g >= 0.3f) return OrbColour.GREEN;
+        float hi = Math.max(r, g);
+        if (hi >= 0.3f && Math.min(r, g) >= 1.6f * b && Math.abs(r - g) <= 0.4f * hi) return OrbColour.YELLOW;
+        return null;
+    }
+
+    private static void resetOrbsOnNewLevel() {
+        Object token = levelToken();
+        if (token != orbLevel) {
+            ORBS.clear();
+            ORBS_TAKEN.clear();
+            orbLevel = token;
+        }
+    }
+
+    /**
+     * Key orbs seen in this level (seen once = kept while the player is far away, since particles stop arriving at
+     * range; dropped once the player is near and the orb has gone quiet, i.e. it was collected).
+     */
+    public static List<KeyOrb> keyOrbs() {
+        resetOrbsOnNewLevel();
+        if (ORBS.isEmpty()) return List.of();
+        LocalPlayer p = Minecraft.getInstance().player;
+        long now = System.currentTimeMillis();
+        List<KeyOrb> out = new ArrayList<>(ORBS.size());
+        for (Iterator<OrbTrack> it = ORBS.iterator(); it.hasNext(); ) {
+            OrbTrack o = it.next();
+            if (now - o.lastSeen > ORB_GONE_MS) {
+                boolean near = p != null && p.distanceToSqr(o.x, o.y, o.z) <= ORB_GONE_RANGE * ORB_GONE_RANGE;
+                if (near || o.hits < ORB_MIN_HITS) {
+                    if (near && o.hits >= ORB_MIN_HITS) ORBS_TAKEN.add(o.colour); // went quiet up close = collected
+                    it.remove();
+                    continue;
+                }
+            }
+            if (o.hits >= ORB_MIN_HITS) out.add(new KeyOrb(o.colour, o.x, o.y, o.z, o.lastSeen));
+        }
+        return out;
     }
 
     /**
