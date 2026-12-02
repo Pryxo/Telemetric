@@ -63,6 +63,7 @@ public final class Telemetric implements ClientModInitializer {
         instance = this;
 
         ModPaths.migrate(); // first, move the old flat config folder into settings/ saved/ custom/ data/
+        dev.telemetric.ui.render.font.UiFont.preload(); // UI font loads off-thread, ready before the first GUI frame
         TelosData.init(); // shared tables: load from cache or the bundled copy now, one update check per start
         dev.telemetric.api.HeadStatusApi.refreshRealms(); // one live realm list request per start (Realm Selector)
         moduleManager = new ModuleManager();

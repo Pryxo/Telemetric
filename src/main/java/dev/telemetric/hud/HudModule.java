@@ -10,6 +10,7 @@ import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.module.impl.misc.ThemeModule;
 import dev.telemetric.setting.impl.ColorRamp;
 import dev.telemetric.setting.impl.ColorSetting;
+import dev.telemetric.setting.impl.EnumSetting;
 import dev.telemetric.setting.impl.GroupSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
@@ -104,15 +105,26 @@ public abstract class HudModule extends Module {
         this.underline = add(textStyle.child(new BooleanSetting("HUD Underline", "Underlined text", false).withLabel("Underline")));
         this.strikethrough = add(textStyle.child(new BooleanSetting("HUD Strikethrough", "Struck-through text", false)
                 .withLabel("Strikethrough")));
+        this.font = add(textStyle.child(new EnumSetting<>("HUD Font",
+                "Font of this element: HUD Default follows Misc → HUD → Font", HudFont.DEFAULT).withLabel("Font")));
     }
 
     private final GroupSetting textStyle;
     private final BooleanSetting bold, italic, underline, strikethrough;
+    private final EnumSetting<HudFont> font;
 
-    /** Applies this element's Text Style (its style owner's for split-off parts) to {@code r} until cleared. */
+    /** Applies this element's Text Style and Font (its style owner's for split-off parts) to {@code r} until cleared. */
     private void applyTextStyle(Render2D r) {
         HudModule o = styleOwner();
         r.setTextStyle(o.bold.get(), o.italic.get(), o.underline.get(), o.strikethrough.get());
+        r.setFont(o.hudFont());
+    }
+
+    /** This element's font: its own Font, else Misc → HUD → Font (Minecraft by default). */
+    private dev.telemetric.ui.render.font.FontChoice hudFont() {
+        if (font.get().font() != null) return font.get().font();
+        HudSettingsModule global = Telemetric.get().modules().get(HudSettingsModule.class);
+        return global != null ? global.font.get() : dev.telemetric.ui.render.font.FontChoice.MINECRAFT;
     }
 
 

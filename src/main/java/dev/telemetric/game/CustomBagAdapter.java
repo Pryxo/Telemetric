@@ -36,7 +36,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * The player's own picture (PNG/JPG/GIF) and sound (OGG/WAV) for loot bag drops.
+ * The player's own picture (PNG/JPG/GIF) and sound (OGG/WAV/MP3) for loot bag drops.
  * <p>
  * Files live in {@code config/telemetric/custom/bags/<key>.<ext>}, keyed by the bags in {@code data/tables/rarities.json}.
  * They are imported through a native file picker, so players never need to find the folder. Telos shows a drop as a
@@ -54,7 +54,7 @@ public final class CustomBagAdapter {
     public static final Path DIR = ModPaths.BAGS;
     private static final Identifier SCREEN_SPRITE = Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "mob/bags/image");
     private static final String DROP_SOUND = "noise:player.bags.create_";
-    private static final String[] IMAGE_EXT = {"gif", "png", "jpg", "jpeg"}, SOUND_EXT = {"ogg", "wav"};
+    private static final String[] IMAGE_EXT = {"gif", "png", "jpg", "jpeg"}, SOUND_EXT = {"ogg", "wav", "mp3"};
     private static final long MAX_FILE_BYTES = 15L << 20, ANIM_MS = 4000, PREVIEW_REOPEN_TICKS = 40;
     private static final String IMAGE_ONLY_MODEL = "bags/image_only", IMAGE_ONLY_LAYERED_MODEL = "bags/image_only_layered";
     /** Share of transparent pixels from which a picture uses the see-through-sides model. */
@@ -154,7 +154,7 @@ public final class CustomBagAdapter {
 
     /** Opens a native file picker, then copies the chosen file in as the bag's drop sound. */
     public static void pickSound(Bag bag, Consumer<String> result) {
-        pick("Drop sound for the " + bag.label() + " bag", new String[]{"*.ogg", "*.wav"}, "Audio (OGG, WAV)",
+        pick("Drop sound for the " + bag.label() + " bag", new String[]{"*.ogg", "*.wav", "*.mp3"}, "Audio (OGG, WAV, MP3)",
                 path -> result.accept(importFile(bag.key(), path, SOUND_EXT)));
     }
 

@@ -14,6 +14,8 @@ import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
@@ -377,22 +379,47 @@ public final class DungeonAdapter {
     }
 
     /**
-     * Feet positions of entities that glow with a yellow or gold outline, which is how Telos marks treasure.
-     * The glow colour is the entity's team colour (or a display entity's glow override).
+     * Feet positions of treasure chests: ModelEngine item displays whose model name contains one of
+     * {@code treasureModels} ({@code dungeons.json}, default {@code troom}: e.g. {@code modelengine:peakspurgtroom/body};
+     * each dungeon has its own chest model) and that glow yellow / gold, which is how Telos marks an unopened chest. Other yellow-glowing things (mobs, loot) don't count. A chest is several bones
+     * at one spot; callers dedupe.
      */
-    public static List<Point> yellowGlowingEntities() {
+    public static List<Point> treasureChests() {
         ClientLevel level = level();
-        LocalPlayer self = Minecraft.getInstance().player;
         List<Point> out = new ArrayList<>();
         if (level == null) return out;
+        List<String> models = dev.telemetric.data.TelosData.DUNGEON_TABLE.get().treasureModels();
+        if (models.isEmpty()) return out;
         for (Entity e : level.entitiesForRendering()) {
-            if (e == self || e.isRemoved() || !e.isCurrentlyGlowing()) continue;
-            // dropped loot can have the same glow colour, so only the treasure entity itself counts
-            if (e instanceof net.minecraft.world.entity.item.ItemEntity) continue;
+            if (!(e instanceof Display.ItemDisplay d) || e.isRemoved() || !e.isCurrentlyGlowing()) continue;
             if (!isYellow(e.getTeamColor())) continue;
-            out.add(new Point(e.getX(), e.getY(), e.getZ()));
+            Identifier model = d.getItemStack().get(DataComponents.ITEM_MODEL);
+            if (model == null || !"modelengine".equals(model.getNamespace())) continue;
+            String path = model.getPath();
+            int slash = path.indexOf('/');
+            if (!matchesAny(slash < 0 ? path : path.substring(0, slash), models)) continue;
+            out.add(new Point(e.getX(), groundBelow(level, e.getX(), e.getY(), e.getZ()), e.getZ()));
         }
         return out;
+    }
+
+    /** Top of the first solid block at or under {@code y} (up to 4 down), so markers sit on the floor; else {@code y}. */
+    private static double groundBelow(ClientLevel level, double x, double y, double z) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z), top = (int) Math.floor(y);
+        for (int by = top; by >= top - 4; by--) {
+            pos.set(bx, by, bz);
+            VoxelShape shape = level.getBlockState(pos).getCollisionShape(level, pos);
+            if (shape.isEmpty()) continue;
+            double surface = by + shape.max(Direction.Axis.Y);
+            if (surface <= y + 0.01) return surface;
+        }
+        return y;
+    }
+
+    private static boolean matchesAny(String name, List<String> parts) {
+        for (String part : parts) if (!part.isEmpty() && name.contains(part)) return true;
+        return false;
     }
 
     /** A mob nameplate found in the level: the text display's entity id and position. */
@@ -415,6 +442,48 @@ public final class DungeonAdapter {
             if (text != null && name.equals(plateLetters(text.getString()))) {
                 out.add(new NamePlate(e.getId(), new Point(e.getX(), e.getY(), e.getZ())));
             }
+        }
+        return out;
+    }
+
+    /** A mob's body for markers: feet centre ({@code x, y, z}), height and width, in blocks. */
+    public record MobBody(double x, double y, double z, double height, double width) {}
+
+    /** Plate height over the feet when no hitbox is found (Telos rigs: plate ≈ 1.44 over the feet). */
+    private static final double PLATE_OVER_FEET = 1.44;
+
+    /**
+     * The bodies of the mobs whose nameplate spells {@code name} (see {@link #namePlates}), interpolated to
+     * {@code partialTick} so markers follow them smoothly. Telos mobs are display rigs: the plate rides its own cloud
+     * over the mob, and an {@code interaction} entity under it is the hitbox, which gives the height and width. Without
+     * one the body is a 1.8 × 0.6 box under the plate.
+     */
+    public static List<MobBody> mobBodies(String name, float partialTick) {
+        ClientLevel level = level();
+        List<MobBody> out = new ArrayList<>();
+        if (level == null || name == null || name.isEmpty()) return out;
+        for (Entity e : level.entitiesForRendering()) {
+            if (e.isRemoved() || !(e instanceof Display.TextDisplay td)) continue;
+            net.minecraft.network.chat.Component text = ((dev.telemetric.mixin.TextDisplayAccessor) td).telemetric$getText();
+            if (text == null || !name.equals(plateLetters(text.getString()))) continue;
+            double x = net.minecraft.util.Mth.lerp(partialTick, e.xo, e.getX());
+            double py = net.minecraft.util.Mth.lerp(partialTick, e.yo, e.getY());
+            double z = net.minecraft.util.Mth.lerp(partialTick, e.zo, e.getZ());
+            double feet = py - PLATE_OVER_FEET, height = 1.8, width = 0.6;
+            net.minecraft.world.phys.AABB search = new net.minecraft.world.phys.AABB(e.getX() - 1, e.getY() - 4,
+                    e.getZ() - 1, e.getX() + 1, e.getY(), e.getZ() + 1);
+            double best = Double.MAX_VALUE;
+            for (net.minecraft.world.entity.Interaction hit : level.getEntitiesOfClass(
+                    net.minecraft.world.entity.Interaction.class, search)) {
+                double d = hit.distanceToSqr(e.getX(), hit.getY(), e.getZ());
+                if (d >= best) continue;
+                best = d;
+                net.minecraft.world.phys.AABB box = hit.getBoundingBox();
+                height = Math.max(0.5, box.getYsize());
+                width = Math.clamp(Math.max(box.getXsize(), box.getZsize()), 0.3, 3.0);
+                feet = net.minecraft.util.Mth.lerp(partialTick, hit.yo, hit.getY());
+            }
+            out.add(new MobBody(x, feet, z, height, width));
         }
         return out;
     }

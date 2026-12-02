@@ -212,11 +212,16 @@ public final class BossStageAdapter {
      * snow layers give their real height. Every column the hitbox touches is checked, so standing on an edge works.
      */
     private static double groundY(ClientLevel level, LocalPlayer player, double y) {
+        return groundY(level, player, y, MAX_DROP);
+    }
+
+    /** Highest collision top at or below {@code y} under the entity's hitbox, at most {@code maxDrop} blocks down (else {@code y}). */
+    static double groundY(ClientLevel level, Entity entity, double y, int maxDrop) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        AABB box = player.getBoundingBox();
+        AABB box = entity.getBoundingBox();
         int x0 = Mth.floor(box.minX + 1.0E-3), x1 = Mth.floor(box.maxX - 1.0E-3);
         int z0 = Mth.floor(box.minZ + 1.0E-3), z1 = Mth.floor(box.maxZ - 1.0E-3);
-        int top = Mth.floor(y), bottom = Math.max(level.getMinY(), top - MAX_DROP);
+        int top = Mth.floor(y), bottom = Math.max(level.getMinY(), top - maxDrop);
         for (int by = top; by >= bottom; by--) {
             double best = Double.NEGATIVE_INFINITY;
             for (int bx = x0; bx <= x1; bx++) {

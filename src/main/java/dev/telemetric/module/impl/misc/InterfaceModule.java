@@ -11,6 +11,8 @@ import dev.telemetric.setting.impl.NumberSetting;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.OpenStyle;
 import dev.telemetric.ui.notification.Toasts;
+import dev.telemetric.ui.render.font.FontChoice;
+import dev.telemetric.ui.render.Render2D;
 
 /** UI-only: behaviour, size and motion of the ClickGUI. */
 public final class InterfaceModule extends Module {
@@ -20,6 +22,11 @@ public final class InterfaceModule extends Module {
 
     public final BooleanSetting fitToScreen = add(new BooleanSetting(
             "Fit to Screen", "Keeps the ClickGUI the same size relative to the screen on every resolution / GUI scale", true));
+
+    public final EnumSetting<FontChoice> font = add(new EnumSetting<>(
+            "Font", "Font of the ClickGUI and the mod's screens (HUD elements: Misc → HUD → Font): Inter and Console Sans are smooth and sharp at every UI Scale, Minecraft is the "
+                    + "vanilla pixel font. Server-styled text and icons always use Minecraft's", FontChoice.CONSOLE_SANS)
+            .onChange(f -> Render2D.setMenuFont(f)));
 
     public final NumberSetting panelWidth = add(new NumberSetting(
             "Panel Width", "Width of each panel", 116, 90, 180, 1));
@@ -53,7 +60,7 @@ public final class InterfaceModule extends Module {
             "Hover Highlight", "Hovered rows get an accent glow sliding in from the left", true));
 
     public final GroupToggleSetting particles = add(new GroupToggleSetting(
-            "Particles", "Slow floating accent-coloured particles behind the panels (right-click to edit)", true));
+            "Particles", "Slow floating accent-coloured particles behind the panels (right-click to edit)", false));
 
     public final NumberSetting particleAmount = add(particles.child(new NumberSetting(
             "Amount", "How many particles float behind the panels", 45, 10, 150, 1)));
@@ -96,5 +103,6 @@ public final class InterfaceModule extends Module {
     public void onPostInit() {
         Durations.setEnabled(animations.get());
         Durations.setSpeed(animationSpeed.get());
+        Render2D.setMenuFont(font.get());
     }
 }

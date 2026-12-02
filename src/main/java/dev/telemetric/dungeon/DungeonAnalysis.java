@@ -19,12 +19,14 @@ import java.util.function.LongPredicate;
  * @param bossY      lowest landing of the boss drop (the boss level), MIN_VALUE if no boss drop is known
  * @param bossDrop   the boss drop, or null. With a boss anchor this is only a drop that really falls into the boss
  *                   level, never the best-scoring room fall as a guess. Without one, it's the best main-level candidate.
+ * @param bossAir    open air of the boss level ({@link BossArena}), empty if unknown; read-only
+ * @param anchored   true if it was computed with a boss anchor (then {@code bossDrop} is only ever a confirmed drop)
  */
 public record DungeonAnalysis(long mapVersion, LongSet reachable, List<Hole> holes,
-                              int level, int bossY, Hole bossDrop) {
+                              int level, int bossY, Hole bossDrop, LongSet bossAir, boolean anchored) {
 
     public static final DungeonAnalysis EMPTY = new DungeonAnalysis(-1, LongSets.EMPTY_SET, List.of(),
-            Integer.MIN_VALUE, Integer.MIN_VALUE, null);
+            Integer.MIN_VALUE, Integer.MIN_VALUE, null, LongSets.EMPTY_SET, false);
 
     /** The most cells one flood may add. Even a huge dungeon is only about 100k cells. */
     private static final int MAX_REACH = 1_000_000;
@@ -61,7 +63,7 @@ public record DungeonAnalysis(long mapVersion, LongSet reachable, List<Hole> hol
         // Rules without a boss level (the goal is the clear mobs) get no boss air and no boss drop, a deep fall is just
         // scenery there (Illarius' Hideout picked hill tops 10 above the ground as the "boss drop").
         if (!hint.rules().bossLevel()) {
-            return new DungeonAnalysis(version, snapshot, holes, level, Integer.MIN_VALUE, null);
+            return new DungeonAnalysis(version, snapshot, holes, level, Integer.MIN_VALUE, null, LongSets.EMPTY_SET, false);
         }
         boolean anchored = bossAnchor != null;
         // the boss air stops 2 below the dungeon level
@@ -86,11 +88,26 @@ public record DungeonAnalysis(long mapVersion, LongSet reachable, List<Hole> hol
         // Only falls that land below the detected dungeon level qualify; dropping off a raised platform or a hill
         // top back onto the level is never the way down to the boss.
         List<Hole> candidates = fallsBelow(holes, level);
-        Hole boss = anchored ? BossArena.pickDropInto(map, candidates, arena) : BossArena.pickMainLevelDrop(candidates, level);
+        Hole boss = anchored ? BossArena.pickDropInto(map, candidates, arena, level) : BossArena.pickMainLevelDrop(candidates, level);
         holes = bossFirst(holes, boss);
         // anchored, but nothing falls into the arena yet: no boss drop (a random room fall is worse than none)
         Hole bossDrop = boss != null ? boss : anchored || candidates.isEmpty() ? null : candidates.getFirst();
-        return new DungeonAnalysis(version, snapshot, holes, level, bossY, bossDrop);
+        LongSet air = arena.isEmpty() ? LongSets.EMPTY_SET : LongSets.unmodifiable(arena);
+        return new DungeonAnalysis(version, snapshot, holes, level, bossY, bossDrop, air, anchored);
+    }
+
+    /**
+     * True if feet at (x, y, z) are inside the boss level's air: that's standing in the arena, or falling down the boss
+     * shaft once you're past its rim. Only counts at least {@link #BELOW_LEVEL} under the dungeon level and under the
+     * boss drop's rim, because the air rises up a narrow shaft into the steps down to the rim (Tomb of Shadows: rim on
+     * a stair at y 97, level 100), and standing on those steps isn't "down the hole" yet.
+     */
+    public boolean inBossLevel(double x, double y, double z) {
+        if (bossAir.isEmpty()) return false;
+        int bx = (int) Math.floor(x), by = (int) Math.floor(y + 0.01), bz = (int) Math.floor(z);
+        if (level != Integer.MIN_VALUE && by > level - BELOW_LEVEL) return false;
+        if (bossDrop != null && by > bossDrop.y() - BELOW_LEVEL) return false;
+        return bossAir.contains(Cell.pack(bx, by, bz)) || bossAir.contains(Cell.pack(bx, by + 1, bz));
     }
 
     /**

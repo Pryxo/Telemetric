@@ -394,14 +394,20 @@ public final class TelosData {
         }
     }
 
-    /** {@code dungeons.json}: dungeon lists for DungeonRulebook ({@code unmapped} gets no Wayfinder). */
+    /**
+     * {@code dungeons.json}: dungeon lists for DungeonRulebook ({@code unmapped} gets no Wayfinder) and
+     * {@code treasureModels}, lowercase parts of a ModelEngine model name that mark a treasure chest.
+     */
     public static final SharedFile<DungeonTable> DUNGEON_TABLE = SharedData.file(DIR + "dungeons.json", DungeonTable::parse, DungeonTable.EMPTY);
 
-    public record DungeonTable(List<String> unmapped) {
-        static final DungeonTable EMPTY = new DungeonTable(List.of());
+    public record DungeonTable(List<String> unmapped, List<String> treasureModels) {
+        private static final List<String> DEFAULT_TREASURE_MODELS = List.of("troom");
+        static final DungeonTable EMPTY = new DungeonTable(List.of(), DEFAULT_TREASURE_MODELS);
 
         static DungeonTable parse(JsonObject root) {
-            return new DungeonTable(List.copyOf(JsonFields.strings(root, "unmapped")));
+            List<String> treasure = JsonFields.strings(root, "treasureModels");
+            return new DungeonTable(List.copyOf(JsonFields.strings(root, "unmapped")),
+                    treasure.isEmpty() ? DEFAULT_TREASURE_MODELS : List.copyOf(treasure));
         }
     }
 

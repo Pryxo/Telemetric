@@ -87,6 +87,7 @@ public final class SoundEditorAdapter {
         if (v != builtVersion) {
             BUILT.clear();
             builtVersion = v;
+            preload(all);
         }
         SoundEdit edit = all.get(id.toString());
         if (edit == null) return null;
@@ -96,6 +97,24 @@ public final class SoundEditorAdapter {
             BUILT.put(id, built);
         }
         return built;
+    }
+
+    /**
+     * Starts decoding every in-memory edit file in the background, like vanilla's preload, so an edited sound plays on
+     * time the first time instead of waiting for its decode.
+     */
+    private static void preload(Map<String, SoundEdit> all) {
+        for (SoundEdit edit : all.values()) {
+            if (edit.kind() != SoundEdit.Kind.FILE || edit.file() == null || edit.file().indexOf('.') < 0) continue;
+            Path file = SoundEdits.audioPath(edit.file());
+            try {
+                if (file == null || Files.size(file) > STREAM_BYTES) continue;
+            } catch (IOException e) {
+                continue;
+            }
+            String stem = edit.file().substring(0, edit.file().indexOf('.'));
+            completeBuffer(Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, EDIT_PREFIX + stem + EDIT_SUFFIX));
+        }
     }
 
     private static WeighedSoundEvents build(Identifier id, SoundEdit edit, WeighedSoundEvents original) {
@@ -155,6 +174,22 @@ public final class SoundEditorAdapter {
         return stem(path) != null;
     }
 
+    private static final RandomSource PITCH_RANDOM = RandomSource.create(); // ConstantFloat ignores it
+
+    /**
+     * Pitch for a sound that resolved to one of your files ({@code telemetric:edit/<hash>}): only the edit's own Pitch,
+     * without the pitch the game or server sent with it (servers often play sounds at 1.2–2×, which made replacements
+     * sound higher than in the preview). NaN for every other sound (vanilla pitch).
+     */
+    public static float fixedPitch(SoundInstance instance) {
+        if (!enabled) return Float.NaN;
+        Sound sound = instance.getSound();
+        if (sound == null) return Float.NaN;
+        Identifier loc = sound.getLocation();
+        if (!Telemetric.MOD_ID.equals(loc.getNamespace()) || !loc.getPath().startsWith("edit/")) return Float.NaN;
+        return Math.clamp(sound.getPitch().sample(PITCH_RANDOM), SoundEdit.MIN_PITCH, SoundEdit.MAX_PITCH);
+    }
+
     private static String stem(Identifier path) {
         if (!Telemetric.MOD_ID.equals(path.getNamespace())) return null;
         String p = path.getPath();
@@ -164,7 +199,7 @@ public final class SoundEditorAdapter {
 
     private static Path editFile(Identifier path) throws IOException {
         String stem = stem(path);
-        for (String ext : new String[]{"ogg", "wav"}) {
+        for (String ext : new String[]{"ogg", "wav", "mp3"}) {
             Path p = SoundEdits.audioPath(stem + "." + ext);
             if (p != null && Files.isRegularFile(p)) return p;
         }
@@ -174,8 +209,7 @@ public final class SoundEditorAdapter {
     /** Opens an edit file for streaming. The sound engine calls this off-thread. */
     public static AudioStream openStream(Identifier path) throws IOException {
         Path file = editFile(path);
-        return file.getFileName().toString().endsWith(".wav") ? SoundFiles.wav(file)
-                : new JOrbisAudioStream(Files.newInputStream(file));
+        return SoundFiles.decode(file);
     }
 
     /** Decodes an edit file once into a buffer (kept until the next sound reload, like vanilla's). */
@@ -191,19 +225,49 @@ public final class SoundEditorAdapter {
     }
 
     private static ByteBuffer readAll(AudioStream in) throws IOException {
-        if (in instanceof FiniteAudioStream f) return f.readAll();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        while (true) {
-            ByteBuffer chunk = in.read(64 * 1024);
-            if (!chunk.hasRemaining()) break;
-            byte[] b = new byte[chunk.remaining()];
-            chunk.get(b);
-            out.write(b);
+        ByteBuffer buf;
+        if (in instanceof FiniteAudioStream f) {
+            buf = f.readAll();
+        } else {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[64 * 1024];
+            while (true) {
+                ByteBuffer chunk = in.read(b.length);
+                int n = chunk.remaining();
+                if (n == 0) break;
+                chunk.get(b, 0, n);
+                out.write(b, 0, n);
+            }
+            byte[] all = out.toByteArray();
+            buf = BufferUtils.createByteBuffer(all.length);
+            buf.put(all).flip();
         }
-        byte[] all = out.toByteArray();
-        ByteBuffer buf = BufferUtils.createByteBuffer(all.length);
-        buf.put(all).flip();
+        skipLeadingSilence(buf, in.getFormat());
         return buf;
+    }
+
+    /** Near-silent level (16-bit sample) and the bit of lead-in kept before the first sound, in seconds. */
+    private static final int SILENCE_LEVEL = 64;
+    private static final float LEAD_IN_SECONDS = 0.005f;
+
+    /**
+     * Moves {@code buf}'s position past the near-silent start that converters and recordings often leave in a file,
+     * which would otherwise make the replacement play late. Only for 16-bit little-endian PCM (what both decoders give).
+     */
+    private static void skipLeadingSilence(ByteBuffer buf, javax.sound.sampled.AudioFormat format) {
+        if (format.getSampleSizeInBits() != 16 || format.isBigEndian()
+                || format.getEncoding() != javax.sound.sampled.AudioFormat.Encoding.PCM_SIGNED) return;
+        int frame = format.getChannels() * 2;
+        if (frame <= 0) return;
+        ByteBuffer le = buf.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int start = buf.position(), end = buf.limit() - (buf.limit() - start) % frame;
+        int first = -1;
+        for (int i = start; i < end && first < 0; i += 2) {
+            if (Math.abs(le.getShort(i)) > SILENCE_LEVEL) first = i - (i - start) % frame;
+        }
+        if (first < 0) return; // all silent: leave it
+        int lead = (int) (format.getSampleRate() * LEAD_IN_SECONDS) * frame;
+        buf.position(Math.max(start, first - lead));
     }
 
     /** The sound engine reloads or shuts down: drop our buffers and lookups (the packs may have changed). */
@@ -213,6 +277,7 @@ public final class SoundEditorAdapter {
         }
         BUFFERS.clear();
         BUILT.clear();
+        builtVersion = -1; // preload again on the next lookup
         catalog = null;
     }
 
@@ -301,6 +366,12 @@ public final class SoundEditorAdapter {
 
     public static boolean isPlaying() {
         return preview != null && Minecraft.getInstance().getSoundManager().isActive(preview);
+    }
+
+    /** Sound Finder: every sound the engine starts (from {@code SoundEngineMixin}); our own previews are skipped. */
+    public static void onPlay(SoundInstance sound) {
+        if (!dev.telemetric.sound.SoundRecorder.recording() || sound instanceof Preview) return;
+        dev.telemetric.sound.SoundRecorder.record(sound.getIdentifier().toString());
     }
 
     /** A non-positional preview sound. With {@code fixed}, it resolves straight from that (unedited) event. */

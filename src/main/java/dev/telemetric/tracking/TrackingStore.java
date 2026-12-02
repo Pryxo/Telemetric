@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
@@ -136,6 +137,25 @@ public final class TrackingStore {
         changed();
     }
 
+    /**
+     * Moves counters saved under an old drop key to its current key, in every scope ({@code LootTable.oldKeys}: a drop
+     * that got an {@code id}). If both exist, they're added up (kills counted since the key changed went to the new
+     * one). Returns how many counters moved.
+     */
+    public synchronized int renameKeys(Map<String, String> oldToNew) {
+        int moved = 0;
+        for (Map<String, Integer> p : pity.values()) {
+            for (Map.Entry<String, String> e : oldToNew.entrySet()) {
+                Integer n = p.remove(e.getKey());
+                if (n == null) continue;
+                p.merge(e.getValue(), n, Integer::sum);
+                moved++;
+            }
+        }
+        if (moved > 0) changed();
+        return moved;
+    }
+
     /** Clears a whole scope (a new season, where every seasonal character starts at 0). Returns how many counters it had. */
     public synchronized int clearPityScope(String scope) {
         Map<String, Integer> old = pity.remove(scope);
@@ -146,6 +166,11 @@ public final class TrackingStore {
 
     public synchronized PityScopes.HardcoreChar hardcoreChar(String id) {
         return hardcore.get(id);
+    }
+
+    /** Every stored hardcore and group character (a copy). */
+    public synchronized List<PityScopes.HardcoreChar> hardcoreChars() {
+        return List.copyOf(hardcore.values());
     }
 
     public synchronized PityScopes.HardcoreChar hardcoreBySignature(String signature) {

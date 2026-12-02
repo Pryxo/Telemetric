@@ -11,6 +11,7 @@ import dev.telemetric.Telemetric;
 import dev.telemetric.module.impl.combat.ArmorCooldownsHud;
 import dev.telemetric.module.impl.combat.AssassinStacksHud;
 import dev.telemetric.module.impl.combat.AutoClickerModule;
+import dev.telemetric.module.impl.combat.HealIndicatorModule;
 import dev.telemetric.module.impl.combat.LowHealthWarningHud;
 import dev.telemetric.module.impl.combat.HeldCooldownHud;
 import dev.telemetric.module.impl.combat.ItemRangeModule;
@@ -46,6 +47,7 @@ import dev.telemetric.module.impl.visual.BossStageTrackerModule;
 import dev.telemetric.module.impl.visual.CameraModule;
 import dev.telemetric.module.impl.visual.CustomBagsModule;
 import dev.telemetric.module.impl.visual.SoundEditorModule;
+import dev.telemetric.module.impl.visual.SoundFinderModule;
 import dev.telemetric.module.impl.visual.FullbrightModule;
 import dev.telemetric.module.impl.visual.HealthBarModule;
 import dev.telemetric.module.impl.visual.HideArmorModule;
@@ -99,6 +101,7 @@ public final class ModuleManager {
         register(abilityRange);
         register(new AssassinStacksHud());
         register(new LowHealthWarningHud());
+        register(new HealIndicatorModule());
         register(new AutoClickerModule());
 
         // Character / World & Rendering / Inventory & Loot / Dungeons & Bosses (former Visual modules)
@@ -125,6 +128,7 @@ public final class ModuleManager {
         register(new HealthBarModule());
         register(new CustomBagsModule());
         register(new SoundEditorModule()); // explorer for every sound: play, replace, mute
+        register(new SoundFinderModule()); // records every sound that plays, listed in the Sound Editor
 
         // Dungeons & Bosses (Wayfinder and map only active in telos:dungeon/<n>)
         register(new WayfinderModule());
@@ -143,7 +147,7 @@ public final class ModuleManager {
         register(new dev.telemetric.module.impl.test.TraitEditorModule());
 
         // HUD elements (drawn in-game; layout edited through Misc → HUD → Edit HUD). Most sit in Stats;
-        // Watermark → World, Character Info → Player, Dungeon Info → Combat,
+        // Watermark → World, Dungeon Info → Combat,
         // Pity Counter → Inventory.
         WatermarkHud watermark = register(new WatermarkHud());
         register(watermark.connectionHud()); // hidden HUD element, toggled by Watermark → Show Connection

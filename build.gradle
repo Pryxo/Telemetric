@@ -13,12 +13,15 @@ base {
 
 repositories {
 	// Add extra mod repositories here (e.g. Modrinth maven for Mod Menu).
+	mavenCentral()
 }
 
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	// MP3 decoder (LGPL, nested unmodified as jar-in-jar) for MP3 / MP3-in-WAV sound files. See docs/visual.md.
+	include(implementation("javazoom:jlayer:1.0.1"))
 }
 
 processResources {

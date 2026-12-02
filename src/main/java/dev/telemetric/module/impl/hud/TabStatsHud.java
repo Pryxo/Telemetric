@@ -276,7 +276,7 @@ public class TabStatsHud extends LinesHudModule {
     }
 
     public static TabStatsHud characterInfo() {
-        return new TabStatsHud("Character Info", "Class, Fame, Tier Points and fragments from the Tab list", Category.PLAYER,
+        return new TabStatsHud("Character Info", "Class, Fame, Tier Points and fragments from the Tab list", Category.STATS,
                 "Character Info", List.of("Class", "Fame", "Tier Points", "Irradiated Fragments",
                         "Gilded Fragments", "Royal Fragments", "Bloodshot Fragments"), 1.0, 0.40, true) {};
     }

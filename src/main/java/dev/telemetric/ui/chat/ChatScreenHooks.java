@@ -122,11 +122,9 @@ public final class ChatScreenHooks {
         return count > 99 ? "99+" : String.valueOf(count);
     }
 
-    /** Tab width: the label plus padding (the badge overlaps the corner). Same font as {@link Render2D#textWidth}. */
+    /** Tab width: the label plus padding (the badge overlaps the corner). Measured with the font {@code R.text} draws in. */
     private static int tabWidth(ChatModule chat, String tab) {
-        var font = Minecraft.getInstance().font;
-        int w = font.width(tab) + PAD * 2;
-        return w;
+        return R.textWidth(tab) + PAD * 2;
     }
 
     /** Moves the underline to the open tab ({@code barX} counts from the bar's start, so scrolling doesn't animate it). */

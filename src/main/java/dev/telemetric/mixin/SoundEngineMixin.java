@@ -2,6 +2,7 @@ package dev.telemetric.mixin;
 
 import dev.telemetric.game.CustomBagAdapter;
 import dev.telemetric.game.DropAdapter;
+import dev.telemetric.game.SoundEditorAdapter;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,9 +17,17 @@ public abstract class SoundEngineMixin {
 
     @Inject(method = "play", at = @At("HEAD"), cancellable = true)
     private void telemetric$bagSounds(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
+        SoundEditorAdapter.onPlay(sound); // Sound Finder
         DropAdapter.onSound(sound.getIdentifier());
         if (CustomBagAdapter.replaceDropSound(sound.getIdentifier()) || CustomBagAdapter.muteTotemSound(sound)) {
             cir.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
         }
+    }
+
+    /** Sound Editor: a sound replaced by your own file plays at the edit's pitch, not the game's / server's. */
+    @Inject(method = "calculatePitch", at = @At("HEAD"), cancellable = true)
+    private void telemetric$editPitch(SoundInstance sound, CallbackInfoReturnable<Float> cir) {
+        float pitch = SoundEditorAdapter.fixedPitch(sound);
+        if (!Float.isNaN(pitch)) cir.setReturnValue(pitch);
     }
 }

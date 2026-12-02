@@ -134,7 +134,7 @@ public class ClickGuiScreen extends Screen {
      */
     private float scale() {
         if (heldButtons == 0 || appliedScale <= 0)
-            appliedScale = Render2D.nearestPixelScale(ui().uiScale.getFloat() * fitFactor());
+            appliedScale = Render2D.softPixelScale(ui().uiScale.getFloat() * fitFactor());
         return appliedScale;
     }
 

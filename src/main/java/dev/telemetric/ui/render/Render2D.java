@@ -9,6 +9,8 @@ import dev.telemetric.hud.TextRun;
 import dev.telemetric.mixin.GuiGraphicsExtractorAccessor;
 import dev.telemetric.setting.impl.ColorRamp;
 import dev.telemetric.setting.impl.ColorSetting;
+import dev.telemetric.ui.render.font.FontChoice;
+import dev.telemetric.ui.render.font.UiFont;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -95,15 +97,49 @@ public final class Render2D {
 
     public void clearTextStyle() {
         bold = italic = underline = strike = false;
+        fontOverride = 0;
     }
 
-    /** The current text style as bits (to restore it after a nested change). */
+    /** The current text style as bits (to restore it after a nested change); includes the font override. */
     public int textStyleBits() {
-        return (bold ? 1 : 0) | (italic ? 2 : 0) | (underline ? 4 : 0) | (strike ? 8 : 0);
+        return (bold ? 1 : 0) | (italic ? 2 : 0) | (underline ? 4 : 0) | (strike ? 8 : 0) | fontOverride;
     }
 
     public void setTextStyleBits(int bits) {
         setTextStyle((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0);
+        fontOverride = bits & FONT_MASK;
+    }
+
+    // ---- font choice ------------------------------------------------------------------------------------------------
+
+    /** Text style bits holding the font override: ({@link FontChoice#ordinal()} + 1) &lt;&lt; 4, 0 = the menu font. */
+    private static final int FONT_MASK = 0xF0;
+    /** Misc → Interface → Font: the font of everything without an override (ClickGUI, mod screens). */
+    private static volatile FontChoice menuFont = FontChoice.CONSOLE_SANS;
+    private int fontOverride;
+
+    public static void setMenuFont(FontChoice font) {
+        menuFont = font == null ? FontChoice.CONSOLE_SANS : font;
+    }
+
+    /** Overrides the font until {@link #clearTextStyle()} (a HUD element's Font); null = the menu font. */
+    public void setFont(FontChoice font) {
+        fontOverride = font == null ? 0 : (font.ordinal() + 1) << 4;
+    }
+
+    /** The font chosen right now (override, else the menu font). */
+    private FontChoice currentFont() {
+        return fontOverride == 0 ? menuFont : FontChoice.values()[(fontOverride >> 4) - 1];
+    }
+
+    /** True if a mod font is chosen right now and loaded. */
+    private boolean uiFont() {
+        return UiFont.ready(currentFont());
+    }
+
+    /** True if {@code s} is drawn with a mod font. */
+    private boolean ui(String s) {
+        return UiFont.canDraw(currentFont(), s);
     }
 
     private boolean styled() {
@@ -208,6 +244,17 @@ public final class Render2D {
         int gs = guiScale();
         int px = Math.max(1, Math.round(scale * gs));
         return (float) px / gs;
+    }
+
+    /**
+     * Like {@link #nearestPixelScale(float)}, but only snaps when the whole-pixel scale is within ~6% of {@code scale};
+     * otherwise returns {@code scale} as is. On low-res screens (1080p) one window pixel per unit is a 30–50% step, so
+     * hard snapping made the UI much smaller than intended and collapsed whole ranges of the UI Scale slider.
+     */
+    public static float softPixelScale(float scale) {
+        if (scale <= 0) return scale;
+        float snapped = nearestPixelScale(scale);
+        return Math.abs(snapped / scale - 1f) <= 0.06f ? snapped : scale;
     }
 
     /** {@code v} (GUI units) rounded down to a whole window pixel. */
@@ -510,6 +557,10 @@ public final class Render2D {
         }
         int col = c(color);
         boolean shadow = look == null ? textShadow : look == TextLook.SHADOW;
+        if (ui(s)) {
+            uiText(s, x, y, col, look == TextLook.OUTLINE ? UiFont.Effect.OUTLINE : shadow ? UiFont.Effect.SHADOW : UiFont.Effect.NONE);
+            return;
+        }
         if (!styled()) {
             if (look == TextLook.OUTLINE) outline(s, x, y, col);
             g.text(font, s, x, y, col, shadow);
@@ -518,6 +569,32 @@ public final class Render2D {
         Component comp = Component.literal(s).withStyle(scopeStyle(Style.EMPTY));
         if (look == TextLook.OUTLINE) outline(comp, x, y, col);
         g.text(font, comp, x, y, col, shadow);
+    }
+
+    /** {@code s} in the mod's font at a fractional x (colour already faded). */
+    private void uiText(String s, float x, int y, int col, UiFont.Effect fx) {
+        UiFont.draw(g, currentFont(), s, x, y, col, textStyleBits(), fx, fx == UiFont.Effect.OUTLINE ? col & 0xFF000000 : shadowOf(col));
+    }
+
+    /** Gradient text in the mod's font: effect once for the whole string, then each glyph in thin clipped slices. */
+    private void uiGradient(String s, float x, int y, ColorRamp ramp, TextLook look, int spanX, int spanW, int base) {
+        boolean shadowed = look == null ? textShadow : look == TextLook.SHADOW;
+        int bits = textStyleBits();
+        if (look == TextLook.OUTLINE) UiFont.draw(g, currentFont(), s, x, y, 0, bits, UiFont.Effect.OUTLINE, base & 0xFF000000);
+        else if (shadowed) UiFont.draw(g, currentFont(), s, x, y, 0, bits, UiFont.Effect.SHADOW, shadowOf(base));
+        float[] at = UiFont.offsets(currentFont(), s, bits);
+        float span = Math.max(1, spanW);
+        int top = y - 1, h = fontHeight() + 2;
+        for (int i = 0, n = 0; i < s.length(); n++) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp == ' ') continue;
+            String glyph = Character.toString(cp);
+            float gx = x + at[n], gw = at[n + 1] - at[n];
+            // a little past the advance on both sides: italic / bold glyphs overhang it
+            sliced(gx - 1, gx + gw + 2, top, top + h, ramp, spanX, span,
+                    col -> UiFont.draw(g, currentFont(), glyph, gx, y, c(col), bits, UiFont.Effect.NONE, 0));
+        }
     }
 
     private void outline(String s, int x, int y, int col) {
@@ -552,6 +629,10 @@ public final class Render2D {
         }
         int base = c(ramp.at(0.5f));
         if (ColorUtil.alpha(base) < 5) return;
+        if (ui(s)) {
+            uiGradient(s, x, y, ramp, look, spanX, spanW, base);
+            return;
+        }
         Component whole = Component.literal(s).withStyle(scopeStyle(Style.EMPTY));
         if (look == TextLook.OUTLINE) outline(whole, x, y, base);
         boolean shadow = look == null ? textShadow : look == TextLook.SHADOW;
@@ -652,6 +733,7 @@ public final class Render2D {
 
     public int textWidth(String s) {
         if (s == null) return 0;
+        if (ui(s)) return (int) Math.ceil(UiFont.width(currentFont(), s, textStyleBits()) - 0.01f);
         return styled() ? font.width(Component.literal(s).withStyle(scopeStyle(Style.EMPTY))) : font.width(s);
     }
 
@@ -662,6 +744,10 @@ public final class Render2D {
     /** Draws server-styled runs one after another. Runs with colour 0 use {@code defaultColor}, and colourless runs keep their font. */
     public void runs(List<TextRun> runs, int x, int y, int defaultColor, boolean useRunColors) {
         if (runs == null || runs.isEmpty() || ColorUtil.alpha(c(defaultColor)) < 5) return;
+        if (uiFont()) {
+            uiRuns(runs, x, y, defaultColor, useRunColors);
+            return;
+        }
         boolean anyRamp = false;
         if (!autoRamps.isEmpty()) {
             for (TextRun run : runs) anyRamp |= autoRamp(useRunColors && run.color() != 0 ? run.color() : defaultColor) != null;
@@ -689,7 +775,54 @@ public final class Render2D {
     }
 
     public int runsWidth(List<TextRun> runs) {
-        return runs == null || runs.isEmpty() ? 0 : font.width(component(runs, false));
+        if (runs == null || runs.isEmpty()) return 0;
+        if (!uiFont()) return font.width(component(runs, false));
+        float w = 0;
+        for (TextRun run : runs) w += uiRunWidth(run);
+        return (int) Math.ceil(w - 0.01f);
+    }
+
+    /** True if a run in this font id goes through the mod's font (the default font; other fonts are server icons). */
+    private static boolean defaultFont(String fontId) {
+        return fontId == null || fontId.equals("minecraft:default") || fontId.equals("default");
+    }
+
+    private boolean uiRun(TextRun run) {
+        return defaultFont(run.font()) && UiFont.canDraw(currentFont(), run.text());
+    }
+
+    private float uiRunWidth(TextRun run) {
+        if (run.text() == null || run.text().isEmpty()) return 0;
+        if (uiRun(run)) return UiFont.width(currentFont(), run.text(), textStyleBits());
+        return font.width(Component.literal(run.text()).withStyle(scopeStyle(style(0, run.font()))));
+    }
+
+    /**
+     * {@link #runs} in the mod's font: default-font runs as Inter (characters it lacks fall back per glyph), runs in a
+     * server font (icons) with vanilla's font in place, so one line never mixes fonts for its plain text.
+     */
+    private void uiRuns(List<TextRun> runs, int x, int y, int defaultColor, boolean useRunColors) {
+        float cx = x;
+        for (TextRun run : runs) {
+            String t = run.text();
+            if (t == null || t.isEmpty()) continue;
+            if (!uiRun(run)) {
+                Component part = Component.literal(t).withStyle(scopeStyle(style(useRunColors ? run.color() : 0, run.font())));
+                g.text(font, part, Math.round(cx), y, c(defaultColor), textShadow);
+                cx += font.width(part);
+                continue;
+            }
+            boolean own = useRunColors && run.color() != 0;
+            ColorRamp ramp = autoRamp(own ? run.color() : defaultColor);
+            if (ramp != null && !ramp.isUniform()) {
+                int base = c(ramp.at(0.5f));
+                if (ColorUtil.alpha(base) >= 5) uiGradient(t, cx, y, ramp, null, autoSpanX, autoSpanW, base);
+            } else {
+                int col = ramp != null ? ramp.at(0) : own ? (defaultColor & 0xFF000000) | (run.color() & 0xFFFFFF) : defaultColor;
+                uiText(t, cx, y, c(col), textShadow ? UiFont.Effect.SHADOW : UiFont.Effect.NONE);
+            }
+            cx += UiFont.width(currentFont(), t, textStyleBits());
+        }
     }
 
     /** Draws a resource-pack glyph (no shadow, no tint). */

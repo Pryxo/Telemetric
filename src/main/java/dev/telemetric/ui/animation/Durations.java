@@ -48,6 +48,10 @@ public final class Durations {
     public static final int GRADIENT_FLOW_SLOW = 8000, GRADIENT_FLOW_MEDIUM = 4000, GRADIENT_FLOW_FAST = 2000;
     /** Time a background particle (Interface → Particles) needs to drift one screen height. Looping, so not capped. */
     public static final int PARTICLE_DRIFT_LOOP = 26000;
+    /** One full turn of the Wayfinder treasure marker's gem and dashed ring. Looping, so not capped. */
+    public static final int TREASURE_SPIN_LOOP = 4800;
+    /** One up-and-back sweep of the Wayfinder clear mob scan rings. Looping, so not capped. */
+    public static final int MOB_SCAN_LOOP = 2200;
     /** A click ripple spreading over a row and fading out. */
     public static final int RIPPLE = 450;
     /** A bouncy switch knob (Interface → Bouncy Toggles): longer than MICRO so the overshoot is visible. */

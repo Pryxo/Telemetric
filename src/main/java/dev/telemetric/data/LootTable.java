@@ -21,11 +21,14 @@ import java.util.Set;
  *
  * @param dungeons dungeon key ({@link Names#partKey}, keeps ": Part …") to its loot bosses, final boss last
  *                 ({@value #REALM} holds minibosses and bosses outside dungeons)
+ * @param oldKeys  counter key a drop had before Boss.json gave it an {@code id} ({@code <kind>:<name key>}) to its
+ *                 current key, so saved pity can be moved over ({@code TrackingStore.renameKeys})
  */
 public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<BossLoot>> bossesByKey,
-                        Map<String, Drop> byModel, Map<String, List<Drop>> byName, Map<String, Drop> byKey) {
+                        Map<String, Drop> byModel, Map<String, List<Drop>> byName, Map<String, Drop> byKey,
+                        Map<String, String> oldKeys) {
 
-    static final LootTable EMPTY = new LootTable(Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+    static final LootTable EMPTY = new LootTable(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
 
     /** Bucket of minibosses and bosses outside any dungeon. */
     public static final String REALM = "Realm";
@@ -128,6 +131,7 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
         Map<String, List<BossLoot>> byBoss = new HashMap<>();
         Map<String, Drop> byModel = new HashMap<>(), byKey = new HashMap<>();
         Map<String, List<Drop>> byName = new HashMap<>();
+        Map<String, String> oldKeys = new HashMap<>();
         for (JsonElement el : bosses == null ? new JsonArray() : bosses) {
             JsonObject o = el.getAsJsonObject();
             if (!o.has("drops") || !o.get("drops").isJsonArray()) continue;
@@ -140,6 +144,7 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
                 JsonObject d = e.getAsJsonObject();
                 Drop drop = drop(d, false);
                 drops.add(drop);
+                if (!drop.id().isEmpty() && drop.tracked()) oldKeys.putIfAbsent(oldKey(d), drop.key());
                 if (d.has("shiny") && !drop.id().isEmpty()) drops.add(drop(d, true));
             }
             for (Drop drop : drops) {
@@ -174,9 +179,10 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
         dungeons.put(Names.key(REALM), List.copyOf(realm));
         byBoss.replaceAll((k, v) -> List.copyOf(v));
         byName.replaceAll((k, v) -> List.copyOf(v));
+        oldKeys.keySet().removeIf(byKey::containsKey); // still the key of a drop without an id, so it isn't old
         // dungeons has to keep the file order (realm bosses last, see ownerOf), and Map.copyOf would scramble it
         return new LootTable(Collections.unmodifiableMap(dungeons), Map.copyOf(byBoss), Map.copyOf(byModel), Map.copyOf(byName),
-                Map.copyOf(byKey));
+                Map.copyOf(byKey), Map.copyOf(oldKeys));
     }
 
     /**
@@ -223,6 +229,12 @@ public record LootTable(Map<String, List<BossLoot>> dungeons, Map<String, List<B
         List<String> out = new ArrayList<>();
         for (String m : all) if (!m.isBlank() && !out.contains(m)) out.add(m);
         return List.copyOf(out);
+    }
+
+    /** The key this drop had while it had no {@code id} (see {@link #drop}): its kind, else "material", plus its name key. */
+    private static String oldKey(JsonObject o) {
+        String kind = JsonFields.str(o, "kind");
+        return (kind.isEmpty() ? impliedKind("") : kind) + ":" + Names.key(JsonFields.str(o, "name"));
     }
 
     /** The kind of a drop that has no {@code kind} field. Only write {@code kind} where this guesses wrong. */

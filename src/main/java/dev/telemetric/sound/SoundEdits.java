@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 
 /**
  * The Sound Editor's saved changes: {@code config/telemetric/custom/sound-editor/edits.json} plus the audio files in
- * {@code files/}. Audio files are always stored under a name made from their content hash ({@code <hash>.ogg|wav}),
+ * {@code files/}. Audio files are always stored under a name made from their content hash ({@code <hash>.ogg|wav|mp3}),
  * never under the picked file's name. Pure Java.
  * <p>
  * Reads are lock-free (an immutable snapshot, also read from the sound threads); writes happen on the client thread.
@@ -40,7 +40,7 @@ public final class SoundEdits {
     private static final Path FILE = DIR.resolve("edits.json");
 
     public static final long MAX_FILE_BYTES = 15L * 1024 * 1024;
-    private static final Pattern STORED_NAME = Pattern.compile("[0-9a-f]{20}\\.(ogg|wav)");
+    private static final Pattern STORED_NAME = Pattern.compile("[0-9a-f]{20}\\.(ogg|wav|mp3)");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private static volatile Map<String, SoundEdit> edits = Map.of();
@@ -120,12 +120,14 @@ public final class SoundEdits {
      * Copies audio data into {@link #FILES} under its content-hash name.
      *
      * @return the stored file name
-     * @throws IOException with a message for the player if the data isn't a usable OGG / WAV file
+     * @throws IOException with a message for the player if the data isn't a usable OGG / WAV / MP3 file
      */
     public static String storeAudio(byte[] data) throws IOException {
         if (data.length > MAX_FILE_BYTES) throw new IOException("File is larger than 15 MB");
         String ext = audioType(data);
-        if (ext == null) throw new IOException("Not an OGG or WAV file");
+        if (ext == null) throw new IOException("Not an OGG, WAV or MP3 file");
+        String problem = "wav".equals(ext) ? wavProblem(data) : null;
+        if (problem != null) throw new IOException(problem);
         String name = hash(data) + "." + ext;
         Path target = FILES.resolve(name);
         if (!Files.isRegularFile(target) || Files.size(target) != data.length) {
@@ -146,12 +148,75 @@ public final class SoundEdits {
         return name != null && STORED_NAME.matcher(name).matches();
     }
 
-    /** {@code "ogg"} / {@code "wav"} from the file's magic bytes, or null. */
+    /** {@code "ogg"} / {@code "wav"} / {@code "mp3"} from the file's magic bytes, or null. */
     public static String audioType(byte[] d) {
         if (d.length >= 4 && d[0] == 'O' && d[1] == 'g' && d[2] == 'g' && d[3] == 'S') return "ogg";
         if (d.length >= 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F'
                 && d[8] == 'W' && d[9] == 'A' && d[10] == 'V' && d[11] == 'E') return "wav";
+        if (d.length >= 3 && d[0] == 'I' && d[1] == 'D' && d[2] == '3') return "mp3"; // ID3v2 tag
+        if (d.length >= 2 && (d[0] & 0xFF) == 0xFF && (d[1] & 0xE0) == 0xE0 && (d[1] & 0x06) != 0) return "mp3"; // frame sync
         return null;
+    }
+
+    /** WAV format tags for MPEG audio (layer 3 / layers 1–2) inside a RIFF file. */
+    private static final int TAG_MP3 = 0x55, TAG_MPEG = 0x50;
+
+    /**
+     * Null if a WAV file (its first bytes are enough) holds audio we can decode: PCM (8/16/24/32-bit), float, A-law,
+     * µ-law (Java) or MP3 (JLayer), mono or stereo. Otherwise a message for the player.
+     */
+    public static String wavProblem(byte[] d) {
+        int fmt = wavChunk(d, "fmt ");
+        if (fmt < 0 || fmt + 12 > d.length) return "Broken WAV file (no format chunk)";
+        int tag = wavTag(d, fmt), channels = le16(d, fmt + 10);
+        if (tag != 1 && tag != 3 && tag != 6 && tag != 7 && tag != TAG_MP3 && tag != TAG_MPEG) {
+            return "This WAV uses an unsupported encoding (format 0x" + Integer.toHexString(tag)
+                    + "). Export it as a normal (PCM) WAV, MP3 or OGG";
+        }
+        if (channels < 1 || channels > 2) return "Only mono or stereo WAV files can be played";
+        return null;
+    }
+
+    /**
+     * For a WAV that holds MP3 data (what ffmpeg and online converters often write): the byte offset where that data
+     * starts. -1 for any other file.
+     */
+    public static long wavMp3DataOffset(byte[] d) {
+        int fmt = wavChunk(d, "fmt ");
+        if (fmt < 0 || fmt + 12 > d.length) return -1;
+        int tag = wavTag(d, fmt);
+        if (tag != TAG_MP3 && tag != TAG_MPEG) return -1;
+        int data = wavChunk(d, "data");
+        return data < 0 ? -1 : data + 8;
+    }
+
+    private static int wavTag(byte[] d, int fmt) {
+        int tag = le16(d, fmt + 8), size = le32(d, fmt + 4);
+        if (tag == 0xFFFE && size >= 40 && fmt + 34 <= d.length) tag = le16(d, fmt + 32); // extensible: sub-format
+        return tag;
+    }
+
+    /** Header position of the first RIFF chunk {@code id} whose header lies within {@code d}, or -1. */
+    private static int wavChunk(byte[] d, String id) {
+        if (!"wav".equals(audioType(d))) return -1;
+        int pos = 12;
+        while (pos + 8 <= d.length) {
+            if (d[pos] == id.charAt(0) && d[pos + 1] == id.charAt(1) && d[pos + 2] == id.charAt(2)
+                    && d[pos + 3] == id.charAt(3)) return pos;
+            int size = le32(d, pos + 4);
+            long next = pos + 8L + (size & 0xFFFFFFFFL) + (size & 1);
+            if (next > d.length) break;
+            pos = (int) next;
+        }
+        return -1;
+    }
+
+    private static int le16(byte[] d, int i) {
+        return (d[i] & 0xFF) | (d[i + 1] & 0xFF) << 8;
+    }
+
+    private static int le32(byte[] d, int i) {
+        return (d[i] & 0xFF) | (d[i + 1] & 0xFF) << 8 | (d[i + 2] & 0xFF) << 16 | (d[i + 3] & 0xFF) << 24;
     }
 
     private static String hash(byte[] data) {

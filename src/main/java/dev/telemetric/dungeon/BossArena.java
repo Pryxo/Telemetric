@@ -14,7 +14,8 @@ import java.util.List;
  * <p>
  * With a boss anchor (the boss-bar mob's feet, or its nameplate when the boss is invisible) we flood the open air from
  * the floor under it, capped 2 blocks under the main level so the flood can't climb a drop shaft back into the rooms.
- * The boss drop is the drop with the highest rim that falls into that air; ledges may break the fall. Without an
+ * The boss drop is the drop that falls into that air with its rim closest to the main level (ledges may break the
+ * fall); only without one on or above the main level does the highest rim win. Without an
  * anchor we fall back to the deep drop whose rim is on the main level and flood from where it lands.
  */
 public final class BossArena {
@@ -81,19 +82,33 @@ public final class BossArena {
     }
 
     /**
-     * Picks the boss drop for the given boss-level air. It's the drop with the highest rim (the arena's own ledges drop
-     * into it too, and the way in is the top one) that has a column whose fall from the rim lands in that air at least
-     * 3 blocks down. The landing can be anywhere in the air, not just on the arena floor, so a fall broken by ledges
-     * still counts. Returns null if nothing qualifies yet, e.g. because its rim isn't scanned. We don't guess here; a
-     * wrong drop is worse than none.
+     * Picks the boss drop for the given boss-level air: a drop with a column whose fall from the rim lands in that air
+     * at least 3 blocks down. The landing can be anywhere in the air, not just on the arena floor, so a fall broken by
+     * ledges still counts. Of those, the one whose rim is closest to the main {@code level} wins (rim at least
+     * {@link #MAIN_BAND} under it): that's where the rooms are, so it's the shortest way in. A higher rim over the same
+     * shaft (Abyss of Demons: a 3×3 gap on a ledge at 108 over the 9×9 shaft at 99 next to the room) meant a detour up
+     * the stairs. Without such a drop the highest rim wins (the arena's own ledges drop into the air too, the way in is
+     * the top one). Ties keep the list order (score). Returns null if nothing qualifies yet, e.g. because its rim isn't
+     * scanned. We don't guess here; a wrong drop is worse than none.
      */
-    public static Hole pickDropInto(DungeonMap map, List<Hole> holes, LongOpenHashSet air) {
+    public static Hole pickDropInto(DungeonMap map, List<Hole> holes, LongOpenHashSet air, int level) {
         if (air.isEmpty()) return null;
+        boolean known = level != Integer.MIN_VALUE;
         Hole best = null;
         for (Hole h : holes) {
-            if ((best == null || h.y() > best.y()) && landsIn(map, h, air)) best = h;
+            if (best != null && !better(h, best, level, known)) continue;
+            if (landsIn(map, h, air)) best = h;
         }
         return best;
+    }
+
+    /** True if {@code h} is a better way in than {@code best}, see {@link #pickDropInto}. */
+    private static boolean better(Hole h, Hole best, int level, boolean known) {
+        if (!known) return h.y() > best.y();
+        boolean hMain = h.y() >= level - MAIN_BAND, bestMain = best.y() >= level - MAIN_BAND;
+        if (hMain != bestMain) return hMain;
+        if (!hMain) return h.y() > best.y();
+        return Math.abs(h.y() - level) < Math.abs(best.y() - level);
     }
 
     private static boolean landsIn(DungeonMap map, Hole h, LongOpenHashSet air) {

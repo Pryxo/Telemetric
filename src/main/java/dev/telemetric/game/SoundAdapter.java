@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 /**
  * Plays UI sounds by id: vanilla {@code "entity.player.levelup"}, a resource pack's {@code "ns:path"}, or
- * {@code "file:<name>"} = an own OGG/WAV file imported into {@link ModPaths#SOUNDS} with {@link #pickFile}.
+ * {@code "file:<name>"} = an own OGG/WAV/MP3 file imported into {@link ModPaths#SOUNDS} with {@link #pickFile}.
  */
 public final class SoundAdapter {
 
@@ -51,12 +51,12 @@ public final class SoundAdapter {
     }
 
     /**
-     * Opens a file picker for an OGG/WAV file, copies it into {@link ModPaths#SOUNDS} and hands its
+     * Opens a file picker for an OGG/WAV/MP3 file, copies it into {@link ModPaths#SOUNDS} and hands its
      * {@code "file:<name>"} id to {@code chosen}, or an error message to {@code failed}. Both run on the client thread;
      * nothing is called on cancel.
      */
     public static void pickFile(String title, Consumer<String> chosen, Consumer<String> failed) {
-        FileDialogs.open(title, new String[]{"*.ogg", "*.wav"}, "Audio (OGG, WAV)", source -> {
+        FileDialogs.open(title, new String[]{"*.ogg", "*.wav", "*.mp3"}, "Audio (OGG, WAV, MP3)", source -> {
             String result, error = null;
             try {
                 result = importFile(source);
@@ -65,7 +65,7 @@ public final class SoundAdapter {
                 result = null;
                 error = "Could not use that file";
             }
-            if (result == null && error == null) error = "Use an OGG or WAV file of at most 15 MB";
+            if (result == null && error == null) error = "Use an OGG, WAV or MP3 file of at most 15 MB";
             String id = result, message = error;
             Minecraft.getInstance().execute(() -> {
                 if (id != null) chosen.accept(id);

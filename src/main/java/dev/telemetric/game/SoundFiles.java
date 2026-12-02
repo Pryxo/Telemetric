@@ -50,7 +50,36 @@ public final class SoundFiles {
 
     public static boolean isSupported(Path file) {
         String n = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return n.endsWith(".ogg") || n.endsWith(".wav");
+        return n.endsWith(".ogg") || n.endsWith(".wav") || n.endsWith(".mp3");
+    }
+
+    /**
+     * Opens any supported sound file as 16-bit PCM, picking the decoder from its first bytes (not its name): OGG →
+     * vanilla's JOrbis, MP3 and MP3-in-WAV → JLayer ({@link Mp3Stream}), other WAV → Java. Off-thread only.
+     */
+    static AudioStream decode(Path file) throws IOException {
+        byte[] head;
+        try (java.io.InputStream s = Files.newInputStream(file)) {
+            head = s.readNBytes(64 * 1024);
+        }
+        String type = dev.telemetric.sound.SoundEdits.audioType(head);
+        if ("ogg".equals(type)) return new JOrbisAudioStream(Files.newInputStream(file));
+        if ("mp3".equals(type)) return new Mp3Stream(Files.newInputStream(file));
+        if (!"wav".equals(type)) throw new IOException("Not an OGG, WAV or MP3 file: " + file.getFileName());
+        String problem = dev.telemetric.sound.SoundEdits.wavProblem(head);
+        if (problem != null) throw new IOException(problem + ": " + file.getFileName());
+        long mp3 = dev.telemetric.sound.SoundEdits.wavMp3DataOffset(head);
+        if (mp3 >= 0) {
+            java.io.InputStream in = Files.newInputStream(file);
+            try {
+                in.skipNBytes(mp3);
+                return new Mp3Stream(in);
+            } catch (IOException | RuntimeException e) {
+                in.close();
+                throw e;
+            }
+        }
+        return wav(file);
     }
 
     /** Plays {@code file} (stopping the previous file sound) at volume 0..1, cut off after {@code maxSeconds}. */
@@ -89,9 +118,7 @@ public final class SoundFiles {
         String token = token(id);
         Entry e = token == null ? null : STREAMS.get(token);
         if (e == null) throw new IOException("Unknown sound file stream " + id);
-        String name = e.file().getFileName().toString().toLowerCase(Locale.ROOT);
-        AudioStream raw = name.endsWith(".wav") ? wav(e.file()) : new JOrbisAudioStream(Files.newInputStream(e.file()));
-        return new Limited(raw, e.maxSeconds(), e.startSeconds());
+        return new Limited(decode(e.file()), e.maxSeconds(), e.startSeconds());
     }
 
     private static String token(Identifier id) {
@@ -120,15 +147,18 @@ public final class SoundFiles {
         }
     }
 
-    /** WAV through Java's decoder, as 16-bit PCM. Also used by {@link SoundEditorAdapter}. */
-    static AudioStream wav(Path file) throws IOException {
+    /** PCM / float / A-law / µ-law WAV through Java's decoder, as 16-bit PCM (see {@link #decode}). */
+    private static AudioStream wav(Path file) throws IOException {
+        AudioInputStream in = null;
         try {
-            AudioInputStream in = AudioSystem.getAudioInputStream(new BufferedInputStream(Files.newInputStream(file)));
+            in = AudioSystem.getAudioInputStream(new BufferedInputStream(Files.newInputStream(file), 64 * 1024));
             AudioFormat src = in.getFormat();
             AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, src.getSampleRate(), 16,
                     src.getChannels(), src.getChannels() * 2, src.getSampleRate(), false);
-            AudioInputStream conv = AudioSystem.getAudioInputStream(pcm, in);
+            AudioInputStream conv = src.matches(pcm) ? in : AudioSystem.getAudioInputStream(pcm, in);
             return new AudioStream() {
+                private byte[] buf = new byte[0];
+
                 @Override
                 public AudioFormat getFormat() {
                     return pcm;
@@ -137,10 +167,11 @@ public final class SoundFiles {
                 @Override
                 public ByteBuffer read(int size) throws IOException {
                     int frame = pcm.getFrameSize();
-                    byte[] buf = new byte[Math.max(frame, size - size % frame)];
-                    int n = conv.readNBytes(buf, 0, buf.length);
-                    ByteBuffer out = BufferUtils.createByteBuffer(Math.max(0, n));
-                    out.put(buf, 0, Math.max(0, n)).flip();
+                    int want = Math.max(frame, size - size % frame);
+                    if (buf.length < want) buf = new byte[want];
+                    int n = Math.max(0, conv.readNBytes(buf, 0, want));
+                    ByteBuffer out = BufferUtils.createByteBuffer(n);
+                    out.put(buf, 0, n).flip();
                     return out;
                 }
 
@@ -149,8 +180,9 @@ public final class SoundFiles {
                     conv.close();
                 }
             };
-        } catch (UnsupportedAudioFileException e) {
-            throw new IOException("Not a WAV file: " + file.getFileName(), e);
+        } catch (UnsupportedAudioFileException | IllegalArgumentException e) {
+            if (in != null) in.close();
+            throw new IOException("WAV can't be decoded (" + e.getMessage() + "): " + file.getFileName(), e);
         }
     }
 

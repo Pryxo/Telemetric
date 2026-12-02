@@ -180,7 +180,7 @@ public final class DungeonTracker {
         if (ticks % NAMEPLATE_INTERVAL_TICKS == 0) readCounterNameplates();
         if (!rules.mapped()) { // no Wayfinder or map here, so skip the block scan and room analysis
             if (ticks % TREASURE_INTERVAL_TICKS == 0) {
-                treasures = dedupe(DungeonAdapter.yellowGlowingEntities());
+                treasures = dedupe(DungeonAdapter.treasureChests());
                 updateGoals();
             }
             return;
@@ -194,7 +194,7 @@ public final class DungeonTracker {
             }
         }
         if (ticks % TREASURE_INTERVAL_TICKS == 0) {
-            treasures = dedupe(DungeonAdapter.yellowGlowingEntities());
+            treasures = dedupe(DungeonAdapter.treasureChests());
             updateGoals();
             // The boss mob is often invisible or not sent until the fight, so its nameplate marks the arena.
             // When the dungeon rule says there's no boss level, a boss bar mob isn't an arena anchor.
@@ -403,6 +403,11 @@ public final class DungeonTracker {
         return analysis;
     }
 
+    /** Where the boss is (boss-bar mob feet or boss nameplate, kept for the run once seen), or null. */
+    public Point bossAnchor() {
+        return bossAnchor;
+    }
+
     /** Where the player entered this dungeon (inside the spawn room), or null. */
     public Point spawn() {
         return spawn;
@@ -415,6 +420,11 @@ public final class DungeonTracker {
     /** True if this dungeon has goal ("clear") mobs ({@link DungeonRules#goalMob()}). */
     public boolean hasGoal() {
         return goalMob != null;
+    }
+
+    /** This dungeon's goal ("clear") mob name, normalised like {@link DungeonAdapter#normalizeName}. Null for none. */
+    public String goalMobName() {
+        return goalMob;
     }
 
     /** Positions of the goal mobs still alive (loaded or out of range). */

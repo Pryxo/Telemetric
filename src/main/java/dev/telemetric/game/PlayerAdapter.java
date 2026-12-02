@@ -2,7 +2,9 @@ package dev.telemetric.game;
 
 import dev.telemetric.dungeon.Point;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.Vec3;
@@ -149,6 +151,19 @@ public final class PlayerAdapter {
      */
     public static Object worldToken() {
         return Minecraft.getInstance().level;
+    }
+
+    /**
+     * True in the Telos hub (world {@code telos:hub…}, or a Tab "Server" realm starting with "hub"). Characters are only
+     * picked or switched there.
+     */
+    public static boolean inHub() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        Identifier id = level.dimension().identifier();
+        if ("telos".equals(id.getNamespace()) && id.getPath().startsWith("hub")) return true;
+        TelosServer s = TelosServer.current();
+        return s != null && s.realmKey().startsWith("hub");
     }
 
     /** Interpolated position of the player's feet this frame, or null. */

@@ -6,6 +6,8 @@ import dev.telemetric.module.Category;
 import dev.telemetric.module.Module;
 import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
+import dev.telemetric.setting.impl.EnumSetting;
+import dev.telemetric.ui.render.font.FontChoice;
 import dev.telemetric.setting.impl.NumberSetting;
 import dev.telemetric.ui.hud.HudEditorScreen;
 import dev.telemetric.ui.notification.Toasts;
@@ -23,6 +25,10 @@ public final class HudSettingsModule extends Module {
 
     public final BooleanSetting fitToScreen = add(new BooleanSetting(
             "Fit to Screen", "Keeps HUD elements the same size relative to the screen on every resolution / GUI scale (like the ClickGUI)", true));
+
+    public final EnumSetting<FontChoice> font = add(new EnumSetting<>(
+            "Font", "Font of every HUD element (each element's Text Style → Font can override it): Minecraft is the "
+                    + "vanilla pixel font, Inter and Console Sans are smooth and sharp at every scale", FontChoice.MINECRAFT));
 
     public final BooleanSetting background = add(new BooleanSetting(
             "Background", "Draw a panel behind every HUD element (sets each element's own Background)", true));

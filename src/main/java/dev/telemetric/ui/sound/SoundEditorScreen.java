@@ -11,6 +11,8 @@ import dev.telemetric.sound.SoundCatalog.SoundInfo;
 import dev.telemetric.sound.SoundCatalog.Variant;
 import dev.telemetric.sound.SoundEdit;
 import dev.telemetric.sound.SoundEdits;
+import dev.telemetric.sound.SoundRecorder;
+import dev.telemetric.module.impl.visual.SoundFinderModule;
 import dev.telemetric.ui.animation.Animation;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
@@ -56,7 +58,7 @@ public class SoundEditorScreen extends Screen {
             DETAILS_H = 44, BTN = 16, SEARCH_W = 132, RADIUS = 4, CELL_RADIUS = 3, MAX_W = 620, MAX_H = 400;
     private static final int CTRL_MASK = 0x0002, MAX_QUERY = 64;
 
-    private enum View { FOLDER, EDITED, SERVER }
+    private enum View { FOLDER, EDITED, SERVER, RECORDED }
 
     /** A clickable area from the last frame (render and input use the same rectangles). */
     private record Region(int x, int y, int w, int h, Runnable left, Runnable right, Runnable dbl, String tip, String key) {
@@ -70,6 +72,9 @@ public class SoundEditorScreen extends Screen {
 
     private static String lastPath = "";
     private static View lastView = View.FOLDER;
+    /** Sound Finder sort: most played first instead of newest first. */
+    private static boolean sortByCount;
+    private int recorderVersion = -1;
 
     private final boolean returnToGui;
     private final Render2D r = new Render2D();
@@ -108,6 +113,12 @@ public class SoundEditorScreen extends Screen {
     public static void open() {
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> mc.setScreen(new SoundEditorScreen(mc.screen instanceof ClickGuiScreen)));
+    }
+
+    /** Opens the editor on the Sound Finder view (the sounds recorded by the Sound Finder module). */
+    public static void openFinder() {
+        lastView = View.RECORDED;
+        open();
     }
 
     @Override
@@ -150,6 +161,7 @@ public class SoundEditorScreen extends Screen {
         switch (view) {
             case EDITED -> pool = edited();
             case SERVER -> pool = server();
+            case RECORDED -> pool = recorded();
             default -> pool = null;
         }
         if (!query.isBlank()) {
@@ -162,6 +174,21 @@ public class SoundEditorScreen extends Screen {
             for (SoundInfo s : cwd.sounds) entries.add(new Entry(null, s));
         }
         entriesVersion = SoundEdits.version();
+        recorderVersion = SoundRecorder.version();
+    }
+
+    private List<SoundInfo> recorded() {
+        List<SoundInfo> out = new ArrayList<>();
+        for (SoundRecorder.Heard h : sortByCount ? SoundRecorder.mostPlayed() : SoundRecorder.newestFirst()) {
+            SoundInfo s = catalog.find(h.id());
+            out.add(s != null ? s : new SoundInfo(h.id(), "", List.of()));
+        }
+        return out;
+    }
+
+    private void toggleRecording() {
+        SoundFinderModule m = Telemetric.get().modules().get(SoundFinderModule.class);
+        if (m != null) m.toggleByUser();
     }
 
     private static List<SoundInfo> collect(Folder f, List<SoundInfo> out) {
@@ -240,7 +267,7 @@ public class SoundEditorScreen extends Screen {
 
     private void replaceWithFile(SoundInfo s) {
         Minecraft mc = Minecraft.getInstance();
-        FileDialogs.open("Replacement for " + s.id(), new String[]{"*.ogg", "*.wav"}, "Audio (OGG, WAV)", path -> {
+        FileDialogs.open("Replacement for " + s.id(), new String[]{"*.ogg", "*.wav", "*.mp3"}, "Audio (OGG, WAV, MP3)", path -> {
             byte[] data;
             try {
                 if (Files.size(path) > SoundEdits.MAX_FILE_BYTES) {
@@ -285,7 +312,8 @@ public class SoundEditorScreen extends Screen {
         Telemetric mod = Telemetric.get();
         mod.theme().update();
         Theme p = mod.theme().palette();
-        if (entriesVersion != SoundEdits.version()) rebuild();
+        if (entriesVersion != SoundEdits.version()
+                || (view == View.RECORDED && recorderVersion != SoundRecorder.version())) rebuild();
         regions.clear();
         tip = null;
         if (!bar.dragging()) bar.hide();
@@ -355,6 +383,10 @@ public class SoundEditorScreen extends Screen {
             r.text(r.trim("Results for \"" + query + "\" (" + entries.size() + ")", w), x, ty, p.text());
             return;
         }
+        if (view == View.RECORDED) {
+            finderBar(p, x, y, w, mx, my);
+            return;
+        }
         if (view != View.FOLDER) {
             r.text((view == View.EDITED ? "Edited" : "Server Pack") + "  " + entries.size(), x, ty, p.text());
             return;
@@ -385,6 +417,43 @@ public class SoundEditorScreen extends Screen {
                 cx += 10;
             }
         }
+    }
+
+    /** Sound Finder header: record on/off, sort, clear, then the count and state. */
+    private void finderBar(Theme p, int x, int y, int w, int mx, int my) {
+        boolean rec = SoundRecorder.recording();
+        boolean over = Hit.inside(mx, my, x, y, BTN, BTN);
+        double h = hov("btn:rec", over);
+        int bg = rec ? p.surfaceActive() : ColorUtil.fade(p.surfaceHover(), h);
+        if (ColorUtil.alpha(bg) > 0) r.roundedRect(x, y, BTN, BTN, CELL_RADIUS, bg);
+        r.circle(x + BTN / 2.0, y + BTN / 2.0, rec ? 3.5 : 3, rec ? p.accent() : ColorUtil.lerp(p.textMuted(), p.text(), h));
+        addRegion(x, y, BTN, BTN, this::toggleRecording, null, null,
+                rec ? "Stop recording" : "Start recording (turns on the Sound Finder module)", "btn:rec", mx, my);
+        int cx = x + BTN + GAP;
+
+        String sort = sortByCount ? "Most played" : "Newest";
+        int sw = r.textWidth(sort) + 10;
+        boolean overSort = Hit.inside(mx, my, cx, y, sw, BTN);
+        double hs = hov("chip:sort", overSort);
+        r.roundedRect(cx, y, sw, BTN, CELL_RADIUS, ColorUtil.lerp(p.control(), p.surfaceHover(), hs));
+        r.text(sort, cx + 5, y + (BTN - 8) / 2, ColorUtil.lerp(p.textMuted(), p.text(), hs));
+        Runnable flip = () -> {
+            sortByCount = !sortByCount;
+            scroll.snapTo(0);
+            markDirty();
+        };
+        addRegion(cx, y, sw, BTN, flip, flip, null, "Sort: newest first / most played first", "chip:sort", mx, my);
+        cx += sw + GAP;
+
+        iconButton(p, "finder-clear", "x", cx, y, SoundRecorder.size() > 0, false, "Clear the list", () -> {
+            SoundRecorder.clear();
+            if (selected != null && view == View.RECORDED) selected = null;
+        }, mx, my);
+        cx += BTN + GAP + 2;
+
+        int n = entries.size();
+        String label = n + (n == 1 ? " sound" : " sounds") + "  ·  " + (rec ? "Recording" : "Stopped");
+        r.text(r.trim(label, x + w - cx), cx, y + (ROW - 8) / 2, rec ? p.accent() : p.textMuted());
     }
 
     private int crumbWidth(List<Folder> chain, int start) {
@@ -445,6 +514,8 @@ public class SoundEditorScreen extends Screen {
                 () -> showView(View.EDITED), mx, my);
         cy = sideRow(p, "side:server", "server", "Server Pack", -1, view == View.SERVER, x, cy,
                 () -> showView(View.SERVER), mx, my);
+        cy = sideRow(p, "side:finder", "volume-2", "Sound Finder", SoundRecorder.size(), view == View.RECORDED, x, cy,
+                () -> showView(View.RECORDED), mx, my);
         cy += GAP;
         r.text("Namespaces", x + 4, cy + 2, p.textDisabled());
         cy += 12;
@@ -485,7 +556,10 @@ public class SoundEditorScreen extends Screen {
         int off = (int) Math.round(scroll.get());
 
         if (entries.isEmpty()) {
-            String msg = !query.isEmpty() ? "No matches" : view == View.EDITED ? "No edits yet"
+            String msg = !query.isEmpty() ? "No matches"
+                    : view == View.RECORDED ? (SoundRecorder.recording() ? "Recording… sounds that play show up here"
+                            : "Press the record button to catch every sound that plays")
+                    : view == View.EDITED ? "No edits yet"
                     : view == View.SERVER ? "No server pack sounds" : "Empty folder";
             r.textCentered(msg, x + w / 2, y + h / 2 - 4, p.textMuted());
             return;
@@ -538,14 +612,24 @@ public class SoundEditorScreen extends Screen {
         r.icon(icon, x + 11, y + TILE_H / 2.0, Icons.SIZE + 2, edit != null ? p.accent() : ColorUtil.lerp(p.textMuted(), p.text(), h));
         int textW = w - 26 - (s.fromServer() ? 10 : 0);
         String name = !query.isEmpty() || view != View.FOLDER ? SoundEdit.shortId(s.id()) : s.name();
-        r.text(r.trim(name, textW), x + 22, y + 6, p.text());
-        String second = edit != null ? edit.describe()
+        SoundRecorder.Heard heard = view == View.RECORDED ? SoundRecorder.get(s.id()) : null;
+        int nameW = textW;
+        if (heard != null) { // play count, right-aligned
+            String cnt = "×" + heard.count();
+            nameW -= r.textWidth(cnt) + 4;
+            r.textRight(cnt, x + w - 4 - (s.fromServer() ? 10 : 0), y + 6, p.accent());
+        }
+        r.text(r.trim(name, nameW), x + 22, y + 6, p.text());
+        String second = heard != null ? (edit != null ? edit.describe() : SoundRecorder.ago(heard.lastMs()))
+                : edit != null ? edit.describe()
                 : !s.subtitle().isEmpty() ? s.subtitle()
                 : s.variants().isEmpty() ? "Not loaded" : s.variants().size() + (s.variants().size() == 1 ? " file" : " files");
         r.text(r.trim(second, textW), x + 22, y + 17, edit != null ? p.accent() : p.textDisabled());
         if (s.fromServer()) r.icon("server", x + w - 8, y + TILE_H / 2.0, Icons.SIZE - 2, p.textDisabled());
         if (inGrid) {
             String tipText = s.fromServer() ? s.id() + "\nFrom the server resource pack" : s.id();
+            if (heard != null) tipText += "\nPlayed " + heard.count() + "× · last " + SoundRecorder.ago(heard.lastMs())
+                    + " · first " + SoundRecorder.ago(heard.firstMs());
             tileRegion(x, y, w, () -> onTileClick(s), () -> play(s, false), () -> play(s, false), tipText,
                     "s:" + s.id(), mx, my);
         }
@@ -598,7 +682,7 @@ public class SoundEditorScreen extends Screen {
                 "Replace with another sound of the game", () -> pickFor = s, mx, my);
         bx -= BTN + 2;
         iconButton(p, "d:file", "file-music", bx, by, true, edit != null && edit.kind() == SoundEdit.Kind.FILE,
-                "Replace with your own file (OGG / WAV)", () -> replaceWithFile(s), mx, my);
+                "Replace with your own file (OGG / WAV / MP3)", () -> replaceWithFile(s), mx, my);
         bx -= BTN + 6;
         boolean playing = SoundEditorAdapter.isPlaying();
         iconButton(p, "d:stop", "square", bx, by, playing, false, "Stop", SoundEditorAdapter::stop, mx, my);

@@ -14,7 +14,7 @@ import dev.telemetric.ui.notification.Toasts;
 import java.util.List;
 
 /**
- * Own picture (PNG / JPG / GIF) and drop sound (OGG / WAV) per loot bag, chosen with a file picker and copied to
+ * Own picture (PNG / JPG / GIF) and drop sound (OGG / WAV / MP3) per loot bag, chosen with a file picker and copied to
  * {@code config/telemetric/custom/bags/}. Bag types come from {@code data/tables/rarities.json}.
  */
 public final class CustomBagsModule extends Module {
@@ -49,7 +49,7 @@ public final class CustomBagsModule extends Module {
                 () -> withBag(b -> CustomBagAdapter.pickImage(b, err -> report(err, "Picture set for " + b.label())))));
         add(new ActionSetting("Clear Picture", "Back to the normal bag picture",
                 () -> withBag(b -> Toasts.info(CustomBagAdapter.clear(b, true) ? "Picture removed" : "No custom picture"))));
-        add(new ActionSetting("Set Sound", "Pick an OGG or WAV file (max 15 MB, cut at Max Sound Length) for this bag",
+        add(new ActionSetting("Set Sound", "Pick an OGG, WAV or MP3 file (max 15 MB, cut at Max Sound Length) for this bag",
                 () -> withBag(b -> CustomBagAdapter.pickSound(b, err -> report(err, "Sound set for " + b.label())))));
         add(new ActionSetting("Clear Sound", "Back to the normal drop sound",
                 () -> withBag(b -> Toasts.info(CustomBagAdapter.clear(b, false) ? "Sound removed" : "No custom sound"))));

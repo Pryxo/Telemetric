@@ -139,6 +139,9 @@ public final class LootTracker {
 
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final Map<String, Long> recentDrops = new HashMap<>();
+    /** The store and loot table whose old drop keys {@link #store()} last moved over. */
+    private TrackingStore renamedStore;
+    private LootTable renamedTable;
     private BossLoot lastKill;
     private long lastKillAt;
     /** {@link #lastKill} came from its plate ({@link BossLoot#plateKill}), not its leaderboard. */
@@ -207,6 +210,13 @@ public final class LootTracker {
     /** The counters of the account playing now, set to the pity scope of the character you're playing ({@link PityScopes}). */
     public TrackingStore store() {
         TrackingStore s = TrackingStore.of(PlayerAdapter.accountId());
+        LootTable table = TelosData.LOOT.get();
+        if (s != renamedStore || table != renamedTable) { // once per store and loot table: move pity saved under old drop keys
+            renamedStore = s;
+            renamedTable = table;
+            int moved = s.renameKeys(table.oldKeys());
+            if (moved > 0) Telemetric.LOGGER.info("Pity: moved {} counters to their drop's new key", moved);
+        }
         s.setPityScope(PityScopes.get().scope());
         return s;
     }

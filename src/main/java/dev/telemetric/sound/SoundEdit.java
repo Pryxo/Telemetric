@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  * One Sound Editor change to one sound event ({@code id}, e.g. {@code minecraft:entity.player.levelup}).
  *
  * @param kind   what plays instead
- * @param file   {@link Kind#FILE}: stored audio file name in {@link SoundEdits#FILES} ({@code <hash>.ogg|wav})
+ * @param file   {@link Kind#FILE}: stored audio file name in {@link SoundEdits#FILES} ({@code <hash>.ogg|wav|mp3})
  * @param label  {@link Kind#FILE}: the name of the file the player picked (display only)
  * @param sound  {@link Kind#SOUND}: the other sound event id that plays instead
  * @param volume 0..1, multiplies the replacement's own volume
@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 public record SoundEdit(String id, Kind kind, String file, String label, String sound, float volume, float pitch) {
 
     public enum Kind {
-        /** Your own OGG / WAV file. */
+        /** Your own OGG / WAV / MP3 file. */
         FILE,
         /** Another sound of the game (or the server pack). */
         SOUND,
