@@ -109,6 +109,11 @@ public final class ChatHudAdapter {
         return changed[0] ? out : message;
     }
 
+    /** Glyph of a mod emoji code ({@code :smile:}), or null if there is no such code. */
+    public static String emojiGlyph(String code) {
+        return emojiGlyphs().get(code);
+    }
+
     private static Map<String, String> emojiGlyphs() {
         EmojiTable table = TelosData.MOD_EMOJIS.get();
         if (table != emojiSource) {

@@ -90,8 +90,9 @@ public final class StatusRankColors {
             return gradient(slot.rgb());
         }
 
-        /** The theme with that display name (case-insensitive), or else the first one. */
+        /** The theme with that display name (case-insensitive; {@link #CUSTOM} = the user's own), or else the first one. */
         public static Theme byName(String name) {
+            if (CUSTOM.equalsIgnoreCase(name)) return custom;
             List<Theme> all = all();
             for (Theme t : all) if (t.displayName.equalsIgnoreCase(name)) return t;
             return all.get(0);
@@ -102,9 +103,30 @@ public final class StatusRankColors {
             return all().get(0).displayName;
         }
 
+        /** Table themes, then {@link #CUSTOM} last. */
         public static List<String> names() {
-            return all().stream().map(t -> t.displayName).toList();
+            List<String> out = new ArrayList<>(all().stream().map(t -> t.displayName).toList());
+            out.add(CUSTOM);
+            return out;
         }
+    }
+
+    /** Dropdown name of the user-made theme (Status Title → Custom Theme colours). */
+    public static final String CUSTOM = "Custom";
+
+    private static volatile Theme custom = Theme.FALLBACK;
+
+    /**
+     * Sets the Custom theme's colours, one frame ring per {@link Tier} (in Tier order). A single frame is a solid
+     * colour, more frames loop like the table gradients.
+     */
+    public static void setCustom(int[][] framesPerTier) {
+        ColorCycle[] c = new ColorCycle[Tier.values().length];
+        for (Tier t : Tier.values()) {
+            int[] f = t.ordinal() < framesPerTier.length ? framesPerTier[t.ordinal()] : null;
+            c[t.ordinal()] = f == null || f.length == 0 ? Theme.WHITE : gradient(f);
+        }
+        custom = new Theme(CUSTOM, c);
     }
 
     private static volatile String themeName = "";

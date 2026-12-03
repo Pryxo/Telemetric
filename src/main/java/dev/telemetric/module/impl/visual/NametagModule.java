@@ -64,6 +64,16 @@ public final class NametagModule extends Module {
     private final ModeSetting statusTheme = add(status.child(new ModeSetting("Status Theme",
             "Colour set of the status titles by leaderboard position", StatusRankColors.Theme.defaultName(),
             StatusRankColors.Theme::names)));
+    private final GroupSetting customTheme = add(status.child(new GroupSetting("Custom Theme",
+            "Your own colour per status position (Status Theme → Custom). Gradients loop through the title")
+            .visibleWhen(this::customThemeOn)));
+    private final ColorSetting[] customColors = {
+            customColor(StatusRankColors.Tier.TOP_1, 0xFFFFAA00),
+            customColor(StatusRankColors.Tier.TOP_2, 0xFFE0E0E0),
+            customColor(StatusRankColors.Tier.TOP_3, 0xFFCD7F32),
+            customColor(StatusRankColors.Tier.TOP_10, 0xFF55FFFF),
+            customColor(StatusRankColors.Tier.TOP_20, 0xFF55FF55),
+            customColor(StatusRankColors.Tier.TOP_25, 0xFFFFFFFF)};
     private final BooleanSetting topWave = add(status.child(new BooleanSetting("Top 1 Wave",
             "Let the #1 status title bob up and down in a wave", true)));
     private final BooleanSetting hideOwnStatus = add(status.child(new BooleanSetting("Hide Own Status",
@@ -118,6 +128,8 @@ public final class NametagModule extends Module {
         super("Nametag", "Everything in Telos name tags: Status Title, Player Currency, Hide Own / Hide HP",
                 Category.PLAYER);
         syncOn(this::sync, hideOwn, hideOwnName, hideHp, status, topWave, statusTheme, statusPosition, currency, currencyPosition);
+        syncOn(this::syncCustomTheme, customColors);
+        syncCustomTheme();
         sync();
         BalanceLookup.register();
         NametagAdapter.setTitleSource(this::statusLine);
@@ -129,6 +141,33 @@ public final class NametagModule extends Module {
         return colorsHud;
     }
 
+
+    private ColorSetting customColor(StatusRankColors.Tier tier, int def) {
+        return add(customTheme.child(new ColorSetting(tier.label(),
+                "Colour of " + tier.label() + " status titles in the Custom theme", def, false)
+                .visibleWhen(this::customThemeOn)));
+    }
+
+    private boolean customThemeOn() {
+        return StatusRankColors.CUSTOM.equals(statusTheme.get());
+    }
+
+    /** Pushes the Custom Theme colours into {@link StatusRankColors} (solid = one frame, gradient = sampled ring). */
+    private void syncCustomTheme() {
+        int[][] frames = new int[customColors.length][];
+        for (int i = 0; i < customColors.length; i++) frames[i] = framesOf(customColors[i]);
+        StatusRankColors.setCustom(frames);
+    }
+
+    /** A gradient sampled there and back again, so the looping ring has no hard seam. */
+    private static int[] framesOf(ColorSetting c) {
+        if (!c.isGradient()) return new int[]{c.solid() & 0xFFFFFF};
+        int n = Math.max(2, c.gradient().size()) * 2;
+        int[] out = new int[2 * n - 2];
+        for (int i = 0; i < n; i++) out[i] = c.gradient().sample(i / (float) (n - 1)) & 0xFFFFFF;
+        for (int i = 1; i < n - 1; i++) out[n - 1 + i] = out[n - 1 - i];
+        return out;
+    }
 
     private void sync() {
         AnimatedTextAdapter.setWave(topWave.get());

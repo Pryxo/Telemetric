@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Screen for Player → Keybinds → Realm Selector. There's one button per online realm of a region, with its
@@ -40,6 +41,9 @@ import java.util.Map;
  * With Region Switch on, your region's tab shows your live ping above it, and double-clicking another
  * region's tab picks that region in {@code /locations} (the server transfers you) without reloading the resource pack
  * ({@link RegionSwitchAdapter}).
+ * <p>
+ * Hub-row buttons named in {@code hidden} (Keybinds → Realms → Show … toggles, e.g. Tutorial, Hub-1, Missions) are left
+ * out of the hub row; they still count toward the region's player total.
  */
 public class RealmSelectorScreen extends Screen {
 
@@ -55,9 +59,15 @@ public class RealmSelectorScreen extends Screen {
     private final Animation open = new Animation(Durations.SCREEN, Easing.OUT_CUBIC, 0);
     private final Map<String, Animation> hover = new HashMap<>();
     private final String previous;
-    private final TelosServer here;
+    /** The server you're on, or null while the Tab list has no "Server" line yet (just joined / switching). */
+    private TelosServer here;
     /** The region name of the server you're on ({@code realms.json} prefix match), or null if unknown. */
-    private final String myRegion;
+    private String myRegion;
+    /**
+     * The last region read from the Tab list, kept across screens. Used while the Tab list is still empty (opening the
+     * selector right after a join or transfer), so it doesn't fall back to the first tab (NA).
+     */
+    private static String lastRegion;
     private int region;
     private boolean regionPicked;
     private final List<Button> buttons = new ArrayList<>();
@@ -65,6 +75,8 @@ public class RealmSelectorScreen extends Screen {
     /** API region id per tab (same index as {@link #tabs}), null if no live server of that region was seen. */
     private final List<String> tabIds = new ArrayList<>();
     private final boolean regionSwitch;
+    /** Lower-case hub-row names not to show (e.g. "tutorial", "hub-1", "missions"). */
+    private final Set<String> hidden;
     private static final int PING_H = 10;
 
     /** API region id to tab name. */
@@ -97,24 +109,39 @@ public class RealmSelectorScreen extends Screen {
     /**
      * @param previous the realm you were on before this one (null for none)
      * @param regionSwitch show region pings and switch region on a tab double-click
+     * @param hidden lower-case hub-row names (Tutorial, Hub-N, Missions) not to show
      */
-    public RealmSelectorScreen(String previous, boolean regionSwitch) {
+    public RealmSelectorScreen(String previous, boolean regionSwitch, Set<String> hidden) {
         super(Component.literal("Realm Selector"));
         this.previous = previous;
         this.regionSwitch = regionSwitch;
-        this.here = TelosServer.current();
-        Realms.Region mine = TelosData.REALMS.get().forServerRegion(here == null ? null : here.region());
-        this.myRegion = mine == null ? null : mine.name();
+        this.hidden = hidden;
+        readServer();
         open.animateTo(1);
+    }
+
+    /** Remembers your region from a Tab-list server (called every tick by Keybinds), for opens before the Tab list fills. */
+    public static void rememberRegion(TelosServer server) {
+        if (server == null) return;
+        Realms.Region mine = TelosData.REALMS.get().forServerRegion(server.region());
+        if (mine != null) lastRegion = mine.name();
+    }
+
+    /** Reads {@link #here} / {@link #myRegion} from the Tab list; falls back to {@link #lastRegion} while it is empty. */
+    private void readServer() {
+        here = TelosServer.current();
+        Realms.Region mine = TelosData.REALMS.get().forServerRegion(here == null ? null : here.region());
+        if (mine != null) lastRegion = mine.name();
+        myRegion = mine != null ? mine.name() : lastRegion;
     }
 
     /**
      * Opens the selector (on the client thread). This is the only place the live realm list gets requested again, and
      * only once the {@link HeadStatusApi#REALM_TTL_MS 30 s} cache has run out. Otherwise the cached list is shown.
      */
-    public static void open(String previous, boolean regionSwitch) {
+    public static void open(String previous, boolean regionSwitch, Set<String> hidden) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.execute(() -> mc.setScreen(new RealmSelectorScreen(previous, regionSwitch)));
+        mc.execute(() -> mc.setScreen(new RealmSelectorScreen(previous, regionSwitch, hidden)));
         HeadStatusApi.refreshRealmsIfStale().thenRun(() -> mc.execute(() -> {
             if (mc.screen instanceof RealmSelectorScreen s) s.rebuild();
         }));
@@ -199,6 +226,16 @@ public class RealmSelectorScreen extends Screen {
         layout();
     }
 
+    /** While the Tab list had no server yet, keep checking; once it does, pick your region's tab (unless you chose one). */
+    @Override
+    public void tick() {
+        super.tick();
+        if (here != null) return;
+        String before = myRegion;
+        readServer();
+        if (here != null && (!java.util.Objects.equals(before, myRegion) || !regionPicked)) rebuild();
+    }
+
     /** Lays the buttons out again when a realm request comes back while the screen is open. */
     private void rebuild() {
         if (font != null) layout();
@@ -218,9 +255,10 @@ public class RealmSelectorScreen extends Screen {
         }
         region = Math.min(region, regions.size() - 1);
         LiveRegion g = regions.get(region);
+        List<Entry> hubs = g.hubs().stream().filter(e -> !hidden.contains(e.name().toLowerCase(Locale.ROOT))).toList();
         int bw = 90; // fixed, so buttons don't resize as counts or servers change (it only grows for very long names)
         for (Entry e : g.realms()) bw = Math.max(bw, font.width(e.label()) + 16);
-        for (Entry e : g.hubs()) bw = Math.max(bw, font.width(e.label()) + 16);
+        for (Entry e : hubs) bw = Math.max(bw, font.width(e.label()) + 16);
         int cols = Math.max(1, Math.min(6, (width - PAD * 2 + GAP) / (bw + GAP)));
         int gridW = cols * bw + (cols - 1) * GAP;
         int rows = (g.realms().size() + cols - 1) / cols;
@@ -258,13 +296,11 @@ public class RealmSelectorScreen extends Screen {
         }
         y += rows * (BTN_H + GAP) + GAP;
         // hubs row (hubs, Missions), centred
-        int rowN = g.hubs().size();
+        int rowN = hubs.size();
         int hx = (width - (rowN * bw + Math.max(0, rowN - 1) * GAP)) / 2;
-        for (List<Entry> list : List.of(g.hubs())) {
-            for (Entry e : list) {
-                buttons.add(new Button(e.label(), e.join(), hx, y, bw, BTN_H, isHere(e.name())));
-                hx += bw + GAP;
-            }
+        for (Entry e : hubs) {
+            buttons.add(new Button(e.label(), e.join(), hx, y, bw, BTN_H, isHere(e.name())));
+            hx += bw + GAP;
         }
         if (prev != null) {
             String label = "Previous: " + prev;

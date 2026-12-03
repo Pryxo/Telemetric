@@ -13,6 +13,12 @@ import dev.telemetric.setting.impl.KeybindSetting;
 import dev.telemetric.ui.notification.Toasts;
 import dev.telemetric.ui.realm.RealmSelectorScreen;
 
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * Player → Keybinds: keys for Telos commands and menus, plus the Realm Selector ({@code ui/realm/RealmSelectorScreen}).
  * Leaving a dungeon through the selector takes three presses within {@link #CONFIRM_MS} ms. You can add a command key
@@ -23,10 +29,23 @@ public class KeybindsModule extends Module {
     private static final long CONFIRM_MS = 5000;
     private static final int DUNGEON_PRESSES = 3;
 
-    private final KeybindSetting realmSelector = add(new KeybindSetting("Realm Selector",
-            "Opens the realm selector (3 presses inside a dungeon)", InputUtil.KEY_C).onPress(this::openRealmSelector));
-    private final BooleanSetting regionSwitch = add(new BooleanSetting("Region Switch",
-            "Realm Selector: your ping above your region, double-click a region to switch to it via /locations (no resource pack reload)", true));
+    /** Hub-row buttons of the selector that can be hidden: button name → its "Show …" toggle. */
+    private final Map<String, BooleanSetting> showButtons = new LinkedHashMap<>();
+
+    // A group, not loose settings: loose settings form the Settings window's own "General" tab, which clashed with the
+    // "General" command group below. Setting names (= config keys) stay the same.
+    private final GroupSetting realms = add(new GroupSetting("Realms", "Realm Selector key and which buttons it shows"));
+    private final KeybindSetting realmSelector = add(realms.child(new KeybindSetting("Realm Selector",
+            "Opens the realm selector (3 presses inside a dungeon)", InputUtil.KEY_C).onPress(this::openRealmSelector)));
+    private final BooleanSetting regionSwitch = add(realms.child(new BooleanSetting("Region Switch",
+            "Realm Selector: your ping above your region, double-click a region to switch to it via /locations (no resource pack reload)", true)));
+
+    {
+        for (String b : new String[]{"Tutorial", "Hub-1", "Hub-2", "Hub-3", "Missions"}) {
+            showButtons.put(b, add(realms.child(new BooleanSetting("Show " + b,
+                    "Realm Selector: show the " + b + " button (if that server is online)", true))));
+        }
+    }
 
     // Settings render in registration order, so each group is added right before its own keys.
     {
@@ -71,10 +90,11 @@ public class KeybindsModule extends Module {
                 .onPress(() -> PlayerAdapter.sendCommand(command))));
     }
 
-    /** Remembers the realm before this one for "Previous" (only real realms and hubs, not dungeon servers). */
+    /** Remembers your region (for the selector right after a join) and the realm before this one for "Previous" (only real realms and hubs, not dungeon servers). */
     @Override
     public void onTick() {
         TelosServer s = TelosServer.current();
+        RealmSelectorScreen.rememberRegion(s);
         if (s == null || !TelosData.REALMS.get().isKnown(s.realm()) || s.realm().equalsIgnoreCase(currentRealm)) return;
         if (currentRealm != null) previousRealm = currentRealm;
         currentRealm = s.realm();
@@ -94,6 +114,10 @@ public class KeybindsModule extends Module {
             }
             presses = 0;
         }
-        RealmSelectorScreen.open(previousRealm, regionSwitch.get());
+        Set<String> hidden = new HashSet<>();
+        showButtons.forEach((name, show) -> {
+            if (!show.get()) hidden.add(name.toLowerCase(Locale.ROOT));
+        });
+        RealmSelectorScreen.open(previousRealm, regionSwitch.get(), hidden);
     }
 }

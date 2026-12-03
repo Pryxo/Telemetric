@@ -37,6 +37,9 @@ public final class ModUserBadgeAdapter {
 
     private static volatile boolean chatEnabled = true;
     private static volatile boolean tabEnabled = true;
+    /** Custom icon text from the settings (blank = the wheel) and its color. */
+    private static volatile String customIcon = "";
+    private static volatile int customColor = 0xFFFFFF;
     /** Sender of a chat line: the first "Name: " after a space or at the start. */
     private static final Pattern SENDER = Pattern.compile("(?:^| )([A-Za-z0-9_]{3,16}): ");
 
@@ -48,11 +51,47 @@ public final class ModUserBadgeAdapter {
         tabEnabled = tab;
     }
 
+    /**
+     * Custom badge (Social → Mod User Badge → Icon): any characters/emoji, mod emoji codes ({@code :smile:}) become
+     * their glyphs. Blank = the Telemetric wheel.
+     */
+    public static void setIcon(String text, int argb) {
+        customIcon = text == null ? "" : text.strip();
+        customColor = argb & 0xFFFFFF;
+    }
+
+    /** The badge as currently configured (built per call so emoji codes resolve once the emoji table has loaded). */
+    private static Component badge() {
+        String text = customIcon;
+        if (text.isEmpty()) return BADGE;
+        Style plain = Style.EMPTY.withColor(TextColor.fromRgb(customColor)).withBold(false).withItalic(false)
+                .withObfuscated(false).withUnderlined(false).withStrikethrough(false);
+        Style emoji = plain.withColor(TextColor.fromRgb(0xFFFFFF));
+        MutableComponent out = Component.empty();
+        int from = 0, i = text.indexOf(':');
+        while (i >= 0) {
+            int end = text.indexOf(':', i + 1);
+            if (end < 0) break;
+            String glyph = ChatHudAdapter.emojiGlyph(text.substring(i, end + 1));
+            if (glyph == null) {
+                i = end; // the closing colon may open the next code
+                continue;
+            }
+            if (i > from) out.append(Component.literal(text.substring(from, i)).withStyle(plain));
+            out.append(Component.literal(glyph).withStyle(emoji));
+            from = end + 1;
+            i = text.indexOf(':', from);
+        }
+        if (from < text.length()) out.append(Component.literal(text.substring(from)).withStyle(plain));
+        return out;
+    }
+
     /** Chat line with the badge before the sender's name, or the line unchanged. */
     public static Component decorateChat(Component message) {
         if (message == null || !chatEnabled || !ModUsers.any()) return message;
         String plain = message.getString();
-        if (plain.contains(GLYPH)) return message;
+        Component icon = badge();
+        if (plain.contains(icon.getString() + GAP)) return message;
         Matcher m = SENDER.matcher(plain);
         if (!m.find() || !ModUsers.isUser(m.group(1))) return message;
         int at = m.start(1);
@@ -67,8 +106,10 @@ public final class ModUserBadgeAdapter {
                 return Optional.empty();
             }
             if (at > start) out.append(Component.literal(text.substring(0, at - start)).withStyle(style));
-            Style badge = BADGE_STYLE.withClickEvent(style.getClickEvent()).withHoverEvent(style.getHoverEvent());
-            out.append(Component.literal(GLYPH + GAP).withStyle(badge));
+            // The name's click/hover also on the badge; the badge's own font/color stay on its children.
+            Style events = Style.EMPTY.withClickEvent(style.getClickEvent()).withHoverEvent(style.getHoverEvent());
+            out.append(Component.empty().withStyle(events).append(icon)
+                    .append(Component.literal(GAP).withStyle(BADGE_STYLE)));
             out.append(Component.literal(text.substring(at - start)).withStyle(style));
             done[0] = true;
             return Optional.empty();
@@ -87,13 +128,14 @@ public final class ModUserBadgeAdapter {
         if (!tabEnabled || !ModUsers.any()) return false;
         if (!ModUsers.isUser(profileName) && !ModUsers.isUser(displayName(info))) return false;
         var font = Minecraft.getInstance().font;
-        int bx = x + width - BADGE_W;
+        Component badge = badge();
+        int bx = x + width - (badge == BADGE ? BADGE_W : font.width(badge));
         // High GUI scale: vanilla clamps the column to the screen, so long names run past the cell edge. Keep the
         // badge after the name instead of on top of it (name starts after the 8 px head + 1 px gap).
         Component name = info.getTabListDisplayName();
         if (name == null && profileName != null) name = Component.literal(profileName);
         if (name != null) bx = Math.max(bx, x + 9 + font.width(name) + 1);
-        g.text(font, BADGE, bx, y, 0xFFFFFFFF, false);
+        g.text(font, badge, bx, y, 0xFFFFFFFF, false);
         return true;
     }
 
