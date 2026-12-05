@@ -29,4 +29,9 @@ public interface SettingsPreview {
     }
 
     default void onClose() {}
+
+    /** True for a 3D view: those only show while Interface → 3D View is on. */
+    default boolean is3d() {
+        return true;
+    }
 }

@@ -353,7 +353,8 @@ public class PartyModule extends Module {
                     .add(" › ", ChatStyle.SEPARATOR, ChatText.BOLD)
                     .add(m.fromName(), m.mine() ? ChatText.GRAY : 0xD8B4FE)
                     .add(": ", ChatStyle.SEPARATOR)
-                    .add(m.text(), ChatText.WHITE);
+                    // Telos never sees party chat, so its emoji codes are converted here (mod emojis: ChatHudAdapter)
+                    .add(TelosData.EMOJIS.get().replaceCodes(m.text()), ChatText.WHITE);
             ChatAdapter.post(line.tag(PARTY_TAG));
         }
 

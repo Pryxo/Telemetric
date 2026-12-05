@@ -74,6 +74,9 @@ public final class InterfaceModule extends Module {
     public final BooleanSetting tooltips = add(new BooleanSetting(
             "Tooltips", "Show descriptions when hovering", true));
 
+    public final BooleanSetting keybindToasts = add(new BooleanSetting(
+            "Keybind Toasts", "Shows a notification in the bottom right when a keybind enables or disables a module", true));
+
     public final BooleanSetting pauseGame = add(new BooleanSetting(
             "Pause Game", "Pause singleplayer while the GUI is open", false));
 

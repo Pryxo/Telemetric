@@ -32,8 +32,8 @@ public class KeybindsModule extends Module {
     /** Hub-row buttons of the selector that can be hidden: button name → its "Show …" toggle. */
     private final Map<String, BooleanSetting> showButtons = new LinkedHashMap<>();
 
-    // A group, not loose settings: loose settings form the Settings window's own "General" tab, which clashed with the
-    // "General" command group below. Setting names (= config keys) stay the same.
+    // A group, not loose settings: loose settings (incl. the module's Bind) form the Settings window's own "General"
+    // tab, so no group may be named "General". Setting names (= config keys) stay the same.
     private final GroupSetting realms = add(new GroupSetting("Realms", "Realm Selector key and which buttons it shows"));
     private final KeybindSetting realmSelector = add(realms.child(new KeybindSetting("Realm Selector",
             "Opens the realm selector (3 presses inside a dungeon)", InputUtil.KEY_C).onPress(this::openRealmSelector)));
@@ -49,8 +49,9 @@ public class KeybindsModule extends Module {
 
     // Settings render in registration order, so each group is added right before its own keys.
     {
-        GroupSetting general = add(new GroupSetting("General", "General commands"));
-        command(general, "Teleport to Spawn", "spawn", KeybindSetting.NONE);
+        // Loose (no group): lands in the window's own General tab next to the module Bind.
+        add(new KeybindSetting("Teleport to Spawn", "Runs /spawn", KeybindSetting.NONE)
+                .onPress(() -> PlayerAdapter.sendCommand("spawn")));
 
         GroupSetting menus = add(new GroupSetting("Menus", "Open Telos menus"));
         command(menus, "Bosses Menu", "bosses", KeybindSetting.NONE);

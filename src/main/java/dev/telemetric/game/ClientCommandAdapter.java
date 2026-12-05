@@ -8,8 +8,10 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -138,7 +140,62 @@ public final class ClientCommandAdapter {
             if (s.getKey().isEmpty()) node.then(arg);
             else node.then(chain(s.getKey().split(" "), 0, last -> last.then(arg)));
         }
+        fillGaps(node, literal, root);
         return node;
+    }
+
+    /**
+     * Fabric sends a client command to the server when it is incomplete ({@code /tmpi} without a player) or has words
+     * no node takes ({@code /tmp invite Bob}), and the server answers "Unknown command". So every node of an own tree
+     * runs here: one without a handler prints its usage, and one without an argument takes any extra words and
+     * prints its usage too.
+     */
+    private static void fillGaps(LiteralArgumentBuilder<FabricClientCommandSource> node, String literal, String root) {
+        Map<String, Consumer<Consumer<String>>> bare = OWN.getOrDefault(root, Map.of());
+        Map<String, ArgCommand> args = OWN_ARG.getOrDefault(root, Map.of());
+        Set<String> paths = new LinkedHashSet<>();
+        paths.add("");
+        for (String sub : concat(bare.keySet(), args.keySet())) {
+            if (sub.isEmpty()) continue;
+            String[] words = sub.split(" ");
+            for (int i = 1; i <= words.length; i++) paths.add(String.join(" ", Arrays.copyOf(words, i)));
+        }
+        for (String path : paths) {
+            boolean runs = bare.containsKey(path), takesArg = args.containsKey(path);
+            if (runs && takesArg) continue;
+            String usage = usage(literal, path, paths, args.get(path));
+            UnaryOperator<LiteralArgumentBuilder<FabricClientCommandSource>> fill = n -> {
+                if (!runs) n.executes(ctx -> runOwn(root, r -> r.accept(usage), ctx.getSource()));
+                if (!takesArg) n.then(ClientCommands.argument("args", StringArgumentType.greedyString())
+                        .executes(ctx -> runOwn(root, r -> r.accept("§cUnknown: §f"
+                                + StringArgumentType.getString(ctx, "args") + "§7. " + usage), ctx.getSource())));
+                return n;
+            };
+            if (path.isEmpty()) fill.apply(node);
+            else node.then(chain(path.split(" "), 0, fill));
+        }
+    }
+
+    /** {@code Usage: /tm party <help|create|…>}, or that the command takes nothing more. */
+    private static String usage(String literal, String path, Set<String> paths, ArgCommand arg) {
+        String command = "/" + literal + (path.isEmpty() ? "" : " " + path);
+        Set<String> options = new LinkedHashSet<>();
+        String prefix = path.isEmpty() ? "" : path + " ";
+        for (String p : paths) {
+            if (p.isEmpty() || !p.startsWith(prefix)) continue;
+            String rest = p.substring(prefix.length());
+            if (!rest.isEmpty()) options.add(rest.split(" ")[0]);
+        }
+        if (arg != null) options.add("<" + arg.argName() + ">");
+        if (options.isEmpty()) return "§f" + command + "§7 takes nothing after it.";
+        String list = String.join("|", options);
+        return "Usage: §f" + command + " " + (options.size() > 1 ? "<" + list + ">" : list);
+    }
+
+    private static Iterable<String> concat(Set<String> a, Set<String> b) {
+        Set<String> all = new LinkedHashSet<>(a);
+        all.addAll(b);
+        return all;
     }
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> chain(

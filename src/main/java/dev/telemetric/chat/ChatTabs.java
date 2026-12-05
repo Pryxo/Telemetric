@@ -29,6 +29,8 @@ public final class ChatTabs {
     private boolean archiveAll;
     /** Lines that arrived in a tab while another one was open. Cleared when the tab is opened. */
     private final Map<String, Integer> unread = new HashMap<>();
+    /** "Muted Tabs" setting: tabs that never count unread lines (no badge). */
+    private Set<String> muted = Set.of();
 
     /** @param callout the {@code builtin: callout} check ({@link Callouts#isCallout}) */
     public ChatTabs(Predicate<String> callout) {
@@ -67,7 +69,7 @@ public final class ChatTabs {
      */
     public void countNew(String category, boolean hidden) {
         for (String tab : shown) {
-            if (tab.equals(active)) continue;
+            if (tab.equals(active) || muted.contains(tab)) continue;
             if (hidden ? archiveAll && ALL.equals(tab) : shows(tab, category)) unread.merge(tab, 1, Integer::sum);
         }
     }
@@ -96,6 +98,23 @@ public final class ChatTabs {
             return true;
         }
         return false;
+    }
+
+    /** Sets the muted tabs (names matched case-insensitively). Muting a tab clears its unread count. */
+    public void setMuted(Set<String> ticked) {
+        Set<String> set = new java.util.HashSet<>();
+        List<String> names = new ArrayList<>();
+        names.add(ALL);
+        names.addAll(TelosData.CHAT.get().tabNames());
+        for (String name : names) {
+            for (String t : ticked) if (t.equalsIgnoreCase(name)) { set.add(name); break; }
+        }
+        muted = Set.copyOf(set);
+        unread.keySet().removeAll(muted);
+    }
+
+    public boolean isMuted(String tab) {
+        return muted.contains(tab);
     }
 
     public List<String> shown() {

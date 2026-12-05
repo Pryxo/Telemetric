@@ -12,6 +12,7 @@
 		"GuiGraphicsExtractorTooltipMixin",
 		"ChatComponentAccessor",
 		"ChatComponentMixin",
+		"GuiMessageLineMixin",
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
 		"ClientPacketListenerMixin",

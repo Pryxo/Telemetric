@@ -417,7 +417,7 @@ public final class DungeonAdapter {
         if (to.x() > 0.15f || to.y() > 0.15f || to.z() < 0.3f) return;
         Vector3f from = t.getFromColor();
         OrbColour colour = orbColour(from.x(), from.y(), from.z());
-        if (colour == null) return;
+        if (colour == null || !ORB_DUNGEON.equals(dungeonName())) return;
         resetOrbsOnNewLevel();
         OrbTrack hit = null;
         double best = ORB_MERGE * ORB_MERGE;
@@ -460,13 +460,26 @@ public final class DungeonAdapter {
         }
     }
 
+    /** The only dungeon with key orbs, and its boss (Boss.json name the showing bar's hash must map to). */
+    private static final String ORB_DUNGEON = "Corsair's Conductorium";
+    private static final String ORB_BOSS = "Thalassar";
+
+    /**
+     * True only in Corsair's Conductorium while a showing boss bar's name hash is Thalassar's ({@code bossBarHash} in
+     * Boss.json). Other dungeons' dust particles can look like orb particles, so orbs are never shown anywhere else.
+     */
+    private static boolean orbsAllowed() {
+        return ORB_DUNGEON.equals(dungeonName()) && BossBarAdapter.knownBosses().contains(ORB_BOSS);
+    }
+
     /**
      * Key orbs seen in this level (seen once = kept while the player is far away, since particles stop arriving at
-     * range; dropped once the player is near and the orb has gone quiet, i.e. it was collected).
+     * range; dropped once the player is near and the orb has gone quiet, i.e. it was collected). Empty outside
+     * {@link #orbsAllowed()}.
      */
     public static List<KeyOrb> keyOrbs() {
         resetOrbsOnNewLevel();
-        if (ORBS.isEmpty()) return List.of();
+        if (ORBS.isEmpty() || !orbsAllowed()) return List.of();
         LocalPlayer p = Minecraft.getInstance().player;
         long now = System.currentTimeMillis();
         List<KeyOrb> out = new ArrayList<>(ORBS.size());

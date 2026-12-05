@@ -43,6 +43,32 @@ public record EmojiTable(List<Category> categories) {
         return null;
     }
 
+    /**
+     * {@code text} with every code of this table replaced by its glyph, longest code first at each position (so
+     * {@code :D} inside a longer code stays part of it). For text the Telos server never sees (party chat relayed by
+     * our server), where it can't do the conversion itself.
+     */
+    public String replaceCodes(String text) {
+        List<Emoji> byLength = new ArrayList<>();
+        for (Category c : categories) byLength.addAll(c.emojis());
+        if (byLength.isEmpty() || text.isEmpty()) return text;
+        byLength.sort((a, b) -> b.code().length() - a.code().length());
+        StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        outer:
+        while (i < text.length()) {
+            for (Emoji e : byLength) {
+                if (text.startsWith(e.code(), i)) {
+                    out.append(e.glyph());
+                    i += e.code().length();
+                    continue outer;
+                }
+            }
+            out.append(text.charAt(i++));
+        }
+        return out.toString();
+    }
+
     /** This table's categories followed by {@code other}'s. */
     public EmojiTable plus(EmojiTable other) {
         if (other.categories.isEmpty()) return this;

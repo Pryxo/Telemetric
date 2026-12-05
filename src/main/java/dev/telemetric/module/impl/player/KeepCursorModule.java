@@ -14,9 +14,4 @@ public final class KeepCursorModule extends Module {
         super("Keep Cursor", "Never snap the mouse to the middle when a menu opens or closes", Category.MISC);
         syncOn(() -> CursorAdapter.setEnabled(isEnabled()));
     }
-
-    @Override
-    protected boolean isEnabledByDefault() {
-        return true;
-    }
 }

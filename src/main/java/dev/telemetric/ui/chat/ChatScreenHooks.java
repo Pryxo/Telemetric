@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * What Social → Chat adds to the chat screen ({@code mixin/ChatScreenMixin}). That's the tab bar
- * between the chat lines and the input box (click a tab, Alt + ←/→ cycles, the scroll wheel over the bar pans it, and a
+ * between the chat lines and the input box (click a tab, Switch Hold Key (default Shift) + ←/→ cycles, the scroll wheel over the bar pans it, and a
  * red badge counts the lines a tab got while another one was open), right-click on a line (a link's right-click action,
  * otherwise copy), typed messages while a queued send is switching chat modes, and the emoji icon + {@link EmojiPicker}
  * at the right end of the input box. Colours come from the theme. The
@@ -31,7 +31,6 @@ import java.util.Map;
 public final class ChatScreenHooks {
 
     private static final int PAD = 3, GAP = 2, LEFT = 2, BOTTOM_OFFSET = 32;
-    private static final int GLFW_MOD_ALT = 0x0004;
     /** The unread badge uses fixed status colours (like toast success / error), not theme colours. */
     private static final int PING = 0xFFEF4444, PING_TEXT = 0xFFFFFFFF;
     /** Badge height, and how far it pokes out above and to the right of its tab. */
@@ -69,10 +68,10 @@ public final class ChatScreenHooks {
         List<String> tabs = chat.tabs().shown();
         String active = chat.tabs().active();
         int y = top(), h = barHeight(), maxW = ChatHudAdapter.chatWidth();
-        keepVisible(chat, tabs, active, maxW);
-
         R.begin(graphics, mod.theme().textShadow());
         try {
+            keepVisible(chat, tabs, active, maxW); // measures text, so it needs R.begin's font first
+
             R.pushClip(LEFT, y - BADGE_RISE - 1, maxW + BADGE_OUT, h + BADGE_RISE + 2);
             int x = LEFT - scroll;
             for (String tab : tabs) {
@@ -220,7 +219,8 @@ public final class ChatScreenHooks {
         ChatModule chat = chat();
         if (chat == null) return false;
         if (EmojiPicker.isOpen()) return EmojiPicker.keyPressed(chat, key, modifiers);
-        if (!chat.showsTabBar() || (modifiers & GLFW_MOD_ALT) == 0) return false;
+        if (key != InputUtil.KEY_LEFT && key != InputUtil.KEY_RIGHT) return false;
+        if (!chat.showsTabBar() || !chat.switchHoldHeld()) return false;
         if (key == InputUtil.KEY_LEFT) chat.cycleTab(-1);
         else if (key == InputUtil.KEY_RIGHT) chat.cycleTab(1);
         else return false;

@@ -23,6 +23,10 @@ public final class InputUtil {
     public static final int KEY_DOWN = InputConstants.KEY_DOWN;
     public static final int KEY_LSHIFT = InputConstants.KEY_LSHIFT;
     public static final int KEY_RSHIFT = InputConstants.KEY_RSHIFT;
+    public static final int KEY_LCONTROL = InputConstants.KEY_LCONTROL;
+    public static final int KEY_RCONTROL = InputConstants.KEY_RCONTROL;
+    public static final int KEY_LALT = InputConstants.KEY_LALT;
+    public static final int KEY_RALT = InputConstants.KEY_RALT;
     public static final int KEY_A = InputConstants.KEY_A;
     public static final int KEY_C = InputConstants.KEY_C;
     public static final int KEY_F = InputConstants.KEY_F;
@@ -47,6 +51,17 @@ public final class InputUtil {
 
     public static boolean isShiftDown() {
         return isKeyDown(KEY_LSHIFT) || isKeyDown(KEY_RSHIFT);
+    }
+
+    /** The other side's Shift / Ctrl / Alt for a left or right modifier key, else -1. */
+    public static int pairedModifier(int key) {
+        if (key == KEY_LSHIFT) return KEY_RSHIFT;
+        if (key == KEY_RSHIFT) return KEY_LSHIFT;
+        if (key == KEY_LCONTROL) return KEY_RCONTROL;
+        if (key == KEY_RCONTROL) return KEY_LCONTROL;
+        if (key == KEY_LALT) return KEY_RALT;
+        if (key == KEY_RALT) return KEY_LALT;
+        return -1;
     }
 
     private InputUtil() {}

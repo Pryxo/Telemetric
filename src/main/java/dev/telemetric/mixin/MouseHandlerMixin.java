@@ -28,27 +28,36 @@ public abstract class MouseHandlerMixin {
 
     @Shadow private double xpos;
     @Shadow private double ypos;
+    @Shadow private boolean mouseGrabbed;
 
+    /** Last position of the <em>visible</em> cursor (window coordinates). Never the virtual position while grabbed. */
     @Unique private double telemetric$x, telemetric$y;
+    @Unique private boolean telemetric$hasPos;
     @Unique private boolean telemetric$keep;
 
     @Inject(method = {"grabMouse", "releaseMouse"}, at = @At("HEAD"))
     private void telemetric$remember(CallbackInfo ci) {
         telemetric$keep = CursorAdapter.isEnabled();
-        telemetric$x = xpos;
-        telemetric$y = ypos;
+        // Only a free cursor has a real position. While grabbed, GLFW reports an unbounded virtual position that
+        // drifts with every camera turn — restoring that put the cursor far outside the window (on another monitor).
+        if (!mouseGrabbed) {
+            telemetric$x = xpos;
+            telemetric$y = ypos;
+            telemetric$hasPos = true;
+        }
     }
 
     /** Hide / show the cursor without moving it. Mode first, position after: GLFW on Windows otherwise jumps back. */
     @WrapOperation(method = {"grabMouse", "releaseMouse"}, at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/platform/InputConstants;grabOrReleaseMouse(Lcom/mojang/blaze3d/platform/Window;IDD)V"))
     private void telemetric$noCenter(Window window, int mode, double x, double y, Operation<Void> original) {
-        if (!telemetric$keep) {
+        if (!telemetric$keep || !telemetric$hasPos) {
             original.call(window, mode, x, y);
             return;
         }
-        xpos = telemetric$x;
-        ypos = telemetric$y;
+        // Clamp into the window: it may have been resized/moved since the position was saved.
+        xpos = Math.clamp(telemetric$x, 0.0, Math.max(0, window.getScreenWidth() - 1));
+        ypos = Math.clamp(telemetric$y, 0.0, Math.max(0, window.getScreenHeight() - 1));
         GLFW.glfwSetInputMode(window.handle(), GLFW.GLFW_CURSOR, mode);
         if (mode == InputConstants.CURSOR_NORMAL) GLFW.glfwSetCursorPos(window.handle(), xpos, ypos);
     }

@@ -264,6 +264,12 @@ public abstract class Module implements JsonSerializable {
         return null;
     }
 
+    /**
+     * The Settings window of this module closed (close button, Esc, another module opened, or the ClickGUI closed with
+     * it open). Once per opening.
+     */
+    public void onSettingsClosed() {}
+
     private String requestedSection;
 
     /**

@@ -266,6 +266,23 @@ public final class ChatHudAdapter {
         view = newView;
     }
 
+    /** Gui tick of the last {@link #peek()}; lines added before it fade as if they arrived then. */
+    private static int peekTick = Integer.MIN_VALUE;
+
+    /**
+     * Shows the closed chat's lines as if they had just arrived (vanilla fade: 200 gui ticks), e.g. after a tab switch
+     * by key while the chat is closed.
+     */
+    public static void peek() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui != null) peekTick = mc.gui.getGuiTicks();
+    }
+
+    /** {@code GuiMessage.Line#addedTime} as the chat HUD fade sees it ({@code mixin/GuiMessageLineMixin}). */
+    public static int shownAddedTime(int addedTime) {
+        return Math.max(addedTime, peekTick);
+    }
+
     /** Rebuilds the visible lines from the history (after a tab switch or censor toggle). */
     public static void refresh() {
         Minecraft mc = Minecraft.getInstance();

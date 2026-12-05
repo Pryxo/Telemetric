@@ -29,7 +29,7 @@ import java.util.Optional;
 public final class ProfileItemAdapter {
 
     /** Telos's lore divider glyphs: a run of {@link #BAR_FILL} with one {@link #BAR_MID} after the first half. */
-    private static final String BAR_FILL = "𖉄", BAR_MID = "𖉃";
+    static final String BAR_FILL = "𖉄", BAR_MID = "𖉃";
 
     private ProfileItemAdapter() {}
 
@@ -106,7 +106,7 @@ public final class ProfileItemAdapter {
     }
 
     /** A divider about {@code width} px wide: fill glyphs with the middle glyph after the first half (2 + 1 + 3, 19 + 1 + 19). */
-    private static String bar(Font font, int width) {
+    static String bar(Font font, int width) {
         int gw = Math.max(1, font.width(BAR_FILL));
         int n = Math.max(3, Math.round(width / (float) gw));
         int left = (n - 1) / 2, right = n - 1 - left;

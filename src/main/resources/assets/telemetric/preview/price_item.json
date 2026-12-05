@@ -1,0 +1,272 @@
+{
+  "_comment": "Item Prices preview: a real Telos item (Cloak of the Warlord), copied from the game. rarityColor = the colour Telos uses for its rarity (name, bars, bonus), swapped by the Rarity setting. Telos puts U+F801 (1 px negative space) between title letters and divider glyphs: keep it.",
+  "type": "telos:ability/cloak/ut-warlord",
+  "model": "telos:material/ability/cloak/ut-warlord",
+  "tooltipStyle": "telos:untiered/royal",
+  "rarityColor": "#CF08CF",
+  "name": {
+    "text": "[cloak of the warlord]",
+    "color": "#CF08CF",
+    "shadow_color": 0,
+    "italic": false,
+    "font": "telos:text"
+  },
+  "lore": [
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "𖊇",
+          "color": "white"
+        },
+        {
+          "text": "Speed",
+          "color": "#FFF2B3",
+          "extra": [
+            {
+              "text": "𖄔ꑂ",
+              "color": "green"
+            }
+          ]
+        },
+        {
+          "text": " » ",
+          "color": "dark_gray"
+        },
+        {
+          "text": "30",
+          "color": "green"
+        },
+        {
+          "text": " + 2.1",
+          "color": "#CF08CF"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "𖁴",
+          "color": "white"
+        },
+        {
+          "text": "Cooldown",
+          "color": "#FFF2B3"
+        },
+        {
+          "text": " » ",
+          "color": "dark_gray"
+        },
+        {
+          "text": "8s",
+          "color": "light_purple"
+        }
+      ]
+    },
+    {
+      "text": "𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉃𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄",
+      "color": "#CF08CF",
+      "italic": false
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "𖉇",
+          "color": "white"
+        },
+        {
+          "text": "On",
+          "color": "#5EBCE5",
+          "extra": [
+            {
+              "text": "𖉯",
+              "color": "white"
+            },
+            {
+              "text": " +3.0"
+            },
+            {
+              "text": "𖄒",
+              "color": "red"
+            },
+            {
+              "text": "For 0.5*"
+            },
+            {
+              "text": "𖁴",
+              "color": "white"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "𖉉",
+          "color": "white"
+        },
+        {
+          "text": "+7.0%",
+          "color": "#B4ADB5",
+          "extra": [
+            {
+              "text": "𖊇",
+              "color": "white",
+              "extra": [
+                {
+                  "text": "𖄔",
+                  "color": "green"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "𖉅",
+          "color": "white"
+        },
+        {
+          "text": "Cataclysm",
+          "color": "#BCECEA"
+        }
+      ]
+    },
+    {
+      "text": "𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉃𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄",
+      "color": "#CF08CF",
+      "italic": false
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "Passive:",
+          "color": "green"
+        },
+        {
+          "text": " "
+        },
+        {
+          "text": "Makes you ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "invisible and grants ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "Speed. Taking damage or ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "attacking with your ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "weapon will remove the ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "effects of this cloak and ",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "italic": false,
+      "extra": [
+        {
+          "text": "put you on cooldown.",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "text": "𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉃𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄",
+      "color": "#CF08CF",
+      "italic": false
+    },
+    {
+      "text": "𖉏",
+      "color": "white",
+      "italic": false,
+      "extra": [
+        {
+          "text": " 11 Tier Points",
+          "color": "gold"
+        },
+        {
+          "text": "𖉜𖉯"
+        }
+      ]
+    },
+    {
+      "text": "𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉃𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄𖉄",
+      "color": "#CF08CF",
+      "italic": false
+    },
+    {
+      "text": "𕌛 ",
+      "color": "white",
+      "italic": false,
+      "extra": [
+        {
+          "text": "Lotil",
+          "color": "light_purple"
+        },
+        {
+          "type": "object",
+          "object": "atlas",
+          "atlas": "minecraft:blocks",
+          "sprite": "telos:material/boss/lotil"
+        }
+      ]
+    }
+  ]
+}

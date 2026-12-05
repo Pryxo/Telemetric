@@ -84,6 +84,8 @@ public final class SettingsWindow extends UIComponent {
     private final Animation appear = new Animation(Durations.MODAL, Easing.OUT_CUBIC, 0);
     private final Animation contentFade = new Animation(Durations.STANDARD, Easing.OUT_CUBIC, 1);
     private final Animation closeHover = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
+    /** {@link Module#onSettingsClosed} already ran for the shown module. */
+    private boolean closeSent;
     private final Animation backHover = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
     private final Animation enabledAnim = new Animation(Durations.MICRO, Easing.OUT_CUBIC);
     private final Animation edgeHover = new Animation(Durations.HOVER, Easing.OUT_CUBIC);
@@ -228,7 +230,13 @@ public final class SettingsWindow extends UIComponent {
         module = m;
         state.module = m.getName();
         build(m);
-        preview = Telemetric.get().modules().get(InterfaceModule.class).view3d.get() ? m.createPreview() : null;
+        closeSent = false;
+        SettingsPreview created = m.createPreview();
+        if (created != null && created.is3d() && !Telemetric.get().modules().get(InterfaceModule.class).view3d.get()) {
+            created.onClose();
+            created = null;
+        }
+        preview = created;
         String saved = state.sections.get(m.getName());
         selected = null;
         for (Section s : sections) if (s.name().equals(saved) && s.visible()) selected = s;
@@ -247,7 +255,15 @@ public final class SettingsWindow extends UIComponent {
         enabledAnim.snapTo(m.isEnabled() ? 1 : 0);
     }
 
+    /** Tells the shown module once that its window closed (another module, the close button, or the ClickGUI closing). */
+    private void notifyClosed() {
+        if (module == null || closeSent) return;
+        closeSent = true;
+        module.onSettingsClosed();
+    }
+
     private void disposeContent() {
+        notifyClosed();
         drag = Drag.NONE;
         if (previewHeld) {
             previewHeld = false;
@@ -276,6 +292,7 @@ public final class SettingsWindow extends UIComponent {
         else {
             for (Section s : sections) s.list.onClose();
             if (preview != null) preview.onClose();
+            notifyClosed();
         }
     }
 

@@ -2,8 +2,10 @@ package dev.telemetric.input;
 
 import dev.telemetric.module.Module;
 import dev.telemetric.module.ModuleManager;
+import dev.telemetric.module.impl.misc.InterfaceModule;
 import dev.telemetric.setting.Setting;
 import dev.telemetric.setting.impl.KeybindSetting;
+import dev.telemetric.ui.notification.Toasts;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -80,7 +82,7 @@ public final class ModuleKeyHandler {
         List<Runnable> toRun = new ArrayList<>();
         for (Module module : modules.getModules()) {
             if (module.isToggleable() && module.getBind().isBound()) {
-                if (triggered(module.getBind(), binds, heldNow) && fire) toRun.add(module::toggleByUser);
+                if (triggered(module.getBind(), binds, heldNow) && fire) toRun.add(() -> toggleWithToast(module));
             }
             if (module.isToggleable() && !module.isEnabled()) continue;
             for (Setting<?> s : module.getSettings()) {
@@ -93,6 +95,18 @@ public final class ModuleKeyHandler {
         toRun.forEach(Runnable::run);
         heldLastTick.clear();
         heldLastTick.addAll(heldNow);
+    }
+
+    /** Toggles {@code module} from its bind and, if Interface → Keybind Toasts is on, says so in a toast. */
+    private void toggleWithToast(Module module) {
+        boolean before = module.isEnabled();
+        module.toggleByUser();
+        boolean after = module.isEnabled();
+        if (before == after) return; // e.g. held back by a first-use warning
+        InterfaceModule ui = modules.get(InterfaceModule.class);
+        if (ui != null && !ui.keybindToasts.get()) return;
+        if (after) Toasts.success(module.getName() + " enabled");
+        else Toasts.error(module.getName() + " disabled");
     }
 
     private boolean triggered(KeybindSetting bind, List<KeybindSetting> binds, Set<Integer> heldNow) {

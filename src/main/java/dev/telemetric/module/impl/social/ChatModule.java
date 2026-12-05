@@ -45,12 +45,21 @@ public class ChatModule extends Module implements ChatView {
             .anyRuns().build();
 
     private final GroupToggleSetting tabsGroup = add(new GroupToggleSetting("Chat Tabs",
-            "Tab bar above the chat box (Alt + ←/→ switches). Guild / Group / Chat tabs also switch your chat mode", true));
+            "Tab bar above the chat box (Shift + ←/→ switches). Guild / Group / Chat tabs also switch your chat mode", true));
     private final MultiChoiceSetting shownTabs = add(tabsGroup.child(new MultiChoiceSetting("Shown Tabs",
             "Tabs in the bar ('All' is always there)", () -> TelosData.CHAT.get().tabNames(),
             TelosData.CHAT.get().defaultShown())));
     private final BooleanSetting allChatTab = add(tabsGroup.child(new BooleanSetting("All Chat Tab",
             "'All' tab shows every message since the game started (hidden server messages too) — never trimmed or cleared", true)));
+    private final MultiChoiceSetting mutedTabs = add(tabsGroup.child(new MultiChoiceSetting("Muted Tabs",
+            "Tabs that never show an unread badge", ChatModule::allTabNames, Set.of())));
+    private final KeybindSetting switchHoldKey = add(tabsGroup.child(new KeybindSetting("Switch Hold Key",
+            "Hold this + ←/→ to switch tabs, in the chat or in game (Shift / Ctrl / Alt: left or right both work; None = off)",
+            InputUtil.KEY_LSHIFT)));
+    private final KeybindSetting prevTabKey = add(tabsGroup.child(new KeybindSetting("Previous Tab Key",
+            "Switches to the tab on the left while the chat is closed", KeybindSetting.NONE).onPress(() -> cycleTabClosed(-1))));
+    private final KeybindSetting nextTabKey = add(tabsGroup.child(new KeybindSetting("Next Tab Key",
+            "Switches to the tab on the right while the chat is closed", KeybindSetting.NONE).onPress(() -> cycleTabClosed(1))));
 
     private final BooleanSetting copy = add(new BooleanSetting("Right-Click Copy",
             "Right-click a chat line to copy its text", true));
@@ -103,7 +112,7 @@ public class ChatModule extends Module implements ChatView {
                 return true;
             });
         }
-        syncOn(this::sync, tabsGroup, shownTabs, allChatTab, history, censorGuild, censorGroupChat);
+        syncOn(this::sync, tabsGroup, shownTabs, allChatTab, mutedTabs, history, censorGuild, censorGroupChat);
     }
 
 
@@ -115,6 +124,7 @@ public class ChatModule extends Module implements ChatView {
         if (tabs.setShown(bar ? shownTabs.get() : Set.of(), bar && allChatTab.get()) && !channelBefore.isEmpty()) {
             channels.switchTo(ChatChannels.DEFAULT, now()); // the open channel tab went away
         }
+        tabs.setMuted(mutedTabs.get());
         ChatHudAdapter.setView(on ? this : null);
         ChatHudAdapter.refresh();
     }
@@ -122,7 +132,17 @@ public class ChatModule extends Module implements ChatView {
     @Override
     public void onTick() {
         channels.tick(now());
+        // Switch Hold Key + ←/→ with the chat closed (in the open chat ChatScreenHooks handles them)
+        int left = InputUtil.pressCount(InputUtil.KEY_LEFT), right = InputUtil.pressCount(InputUtil.KEY_RIGHT);
+        if (!InputUtil.isScreenOpen() && switchHoldHeld()) {
+            if (left != lastLeft) cycleTabClosed(-1);
+            if (right != lastRight) cycleTabClosed(1);
+        }
+        lastLeft = left;
+        lastRight = right;
     }
+
+    private int lastLeft = InputUtil.pressCount(InputUtil.KEY_LEFT), lastRight = InputUtil.pressCount(InputUtil.KEY_RIGHT);
 
     public ChatTabs tabs() {
         return tabs;
@@ -176,7 +196,36 @@ public class ChatModule extends Module implements ChatView {
     }
 
 
-    /** Opens a tab (click or Alt+arrow). Switches the chat mode for Guild / Group / Chat, and back to default when leaving them. */
+    /** "All" plus every tab in {@code chat.json}: the Muted Tabs options. */
+    private static List<String> allTabNames() {
+        List<String> names = new ArrayList<>();
+        names.add(ChatTabs.ALL);
+        names.addAll(TelosData.CHAT.get().tabNames());
+        return names;
+    }
+
+    /**
+     * True while the Switch Hold Key is held. A Shift / Ctrl / Alt key counts on either side, so Left Shift also
+     * accepts Right Shift. Unbound = tab switching by arrow keys is off.
+     */
+    public boolean switchHoldHeld() {
+        int k = switchHoldKey.get();
+        if (k == KeybindSetting.NONE) return false;
+        return InputUtil.isKeyDown(k) || InputUtil.isKeyDown(InputUtil.pairedModifier(k));
+    }
+
+    /**
+     * Tab switch with the chat closed (Previous / Next Tab Key, hold key + arrow): the tab's lines show again as if they
+     * just arrived, and a toast names the tab since the bar isn't visible.
+     */
+    private void cycleTabClosed(int step) {
+        if (!showsTabBar()) return;
+        cycleTab(step);
+        ChatHudAdapter.peek(); // show the tab's lines as if they just arrived
+        Toasts.info("Chat tab: " + tabs.active());
+    }
+
+    /** Opens a tab (click or hold key + arrow). Switches the chat mode for Guild / Group / Chat, and back to default when leaving them. */
     public void openTab(String tab) {
         String before = tabs.active();
         if (!tabs.open(tab)) return;

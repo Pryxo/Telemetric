@@ -734,11 +734,18 @@ public final class Render2D {
     public int textWidth(String s) {
         if (s == null) return 0;
         if (ui(s)) return (int) Math.ceil(UiFont.width(currentFont(), s, textStyleBits()) - 0.01f);
-        return styled() ? font.width(Component.literal(s).withStyle(scopeStyle(Style.EMPTY))) : font.width(s);
+        Font f = measureFont();
+        return styled() ? f.width(Component.literal(s).withStyle(scopeStyle(Style.EMPTY))) : f.width(s);
     }
 
     public int fontHeight() {
-        return font.lineHeight;
+        return measureFont().lineHeight;
+    }
+
+    /** The font for measuring: set by {@link #begin}, else fetched, so measuring before the first frame can't NPE. */
+    private Font measureFont() {
+        if (font == null) font = Minecraft.getInstance().font;
+        return font;
     }
 
     /** Draws server-styled runs one after another. Runs with colour 0 use {@code defaultColor}, and colourless runs keep their font. */

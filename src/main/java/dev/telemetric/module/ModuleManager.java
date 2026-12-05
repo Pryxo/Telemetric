@@ -56,6 +56,7 @@ import dev.telemetric.module.impl.visual.HidePlayersModule;
 import dev.telemetric.module.impl.visual.NametagModule;
 import dev.telemetric.module.impl.visual.HitboxesModule;
 import dev.telemetric.module.impl.visual.ItemRarityModule;
+import dev.telemetric.module.impl.visual.ItemPricesModule;
 import dev.telemetric.module.impl.visual.PlayerSizeModule;
 import dev.telemetric.module.impl.visual.StashOverlayModule;
 import dev.telemetric.module.impl.visual.TraitDetailsModule;
@@ -124,6 +125,7 @@ public final class ModuleManager {
         register(new HidePlayersModule());
         register(new HideHudModule());
         register(new ItemRarityModule());
+        register(new ItemPricesModule()); // auction prices in item tooltips
         register(new TraitDetailsModule());
         register(new HealthBarModule());
         register(new CustomBagsModule());
