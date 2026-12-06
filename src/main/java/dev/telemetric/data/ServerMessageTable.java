@@ -11,38 +11,45 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * {@code tables/serverMessages.json}: the server lines that Social → Server Messages can hide. {@code bosses} maps a
- * boss name to its lines (ticking the boss hides all of them). {@code misc} has one line per entry, and each one is
- * its own option. Every entry is a regex over the whole plain text.
+ * {@code tables/serverMessages.json}: the server lines that Social → Server Messages can hide. {@code bosses} and
+ * {@code misc} both map an option name to its lines (ticking the option hides all of them). An older {@code misc}
+ * array of plain regexes still works: each regex is then its own option, labelled from the regex. Every entry is a
+ * regex over the whole plain text.
  *
  * @param bosses boss name to its line regexes, in file order
- * @param misc   option label to line regex, in file order
+ * @param misc   option name to its line regexes, in file order
  */
-public record ServerMessageTable(Map<String, List<Pattern>> bosses, Map<String, Pattern> misc) {
+public record ServerMessageTable(Map<String, List<Pattern>> bosses, Map<String, List<Pattern>> misc) {
 
     static final ServerMessageTable EMPTY = new ServerMessageTable(Map.of(), Map.of());
 
     static ServerMessageTable parse(JsonObject root) {
-        Map<String, List<Pattern>> bosses = new LinkedHashMap<>();
-        JsonObject b = JsonFields.obj(root, "bosses");
-        if (b != null) {
-            for (Map.Entry<String, JsonElement> e : b.entrySet()) {
-                if (!e.getValue().isJsonArray() || e.getKey().isBlank()) continue;
-                List<Pattern> lines = new ArrayList<>();
-                for (String s : JsonFields.strings(b, e.getKey())) {
-                    Pattern p = compile(s);
-                    if (p != null) lines.add(p);
-                }
-                bosses.put(e.getKey().strip(), List.copyOf(lines));
+        Map<String, List<Pattern>> bosses = groups(JsonFields.obj(root, "bosses"));
+        Map<String, List<Pattern>> misc = groups(JsonFields.obj(root, "misc"));
+        if (misc.isEmpty()) {
+            for (String s : JsonFields.strings(root, "misc")) {
+                Pattern p = compile(s);
+                if (p != null) misc.putIfAbsent(label(s), List.of(p));
             }
-        }
-        Map<String, Pattern> misc = new LinkedHashMap<>();
-        for (String s : JsonFields.strings(root, "misc")) {
-            Pattern p = compile(s);
-            if (p != null) misc.putIfAbsent(label(s), p);
         }
         return new ServerMessageTable(java.util.Collections.unmodifiableMap(bosses),
                 java.util.Collections.unmodifiableMap(misc));
+    }
+
+    /** {@code {"name": ["regex", …]}} to name → compiled lines; bad regexes are logged and skipped. */
+    private static Map<String, List<Pattern>> groups(JsonObject obj) {
+        Map<String, List<Pattern>> out = new LinkedHashMap<>();
+        if (obj == null) return out;
+        for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
+            if (!e.getValue().isJsonArray() || e.getKey().isBlank()) continue;
+            List<Pattern> lines = new ArrayList<>();
+            for (String s : JsonFields.strings(obj, e.getKey())) {
+                Pattern p = compile(s);
+                if (p != null) lines.add(p);
+            }
+            out.put(e.getKey().strip(), List.copyOf(lines));
+        }
+        return out;
     }
 
     public List<String> bossNames() {

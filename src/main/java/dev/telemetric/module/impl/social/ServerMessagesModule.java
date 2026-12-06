@@ -15,8 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * Hides chosen server lines from the chat. The lines come from
- * {@code tables/serverMessages.json}. A boss option hides every line listed under that boss, and a misc option hides
- * its one line. Hidden lines still get dispatched on {@link ChatBus}, so trackers keep reading them (and All Chat
+ * {@code tables/serverMessages.json}. A boss or misc option hides every line listed under it. Hidden lines still get dispatched on {@link ChatBus}, so trackers keep reading them (and All Chat
  * shows them).
  */
 public class ServerMessagesModule extends Module {
@@ -47,13 +46,20 @@ public class ServerMessagesModule extends Module {
                 hides.add(ChatBus.hide(pattern(boss + " line " + (i++), p), m -> isEnabled() && bosses.contains(boss)));
             }
         }
-        for (Map.Entry<String, Pattern> e : table.misc().entrySet()) {
+        for (Map.Entry<String, List<Pattern>> e : table.misc().entrySet()) {
             String name = e.getKey();
-            hides.add(ChatBus.hide(pattern("Misc line " + name, e.getValue()), m -> isEnabled() && misc.contains(name)));
+            int i = 0;
+            for (Pattern p : e.getValue()) {
+                hides.add(ChatBus.hide(pattern(name + " line " + (i++), p), m -> isEnabled() && misc.contains(name)));
+            }
         }
     }
 
+    /**
+     * Hide-only patterns allow hover/click runs: loot and death lines carry item / player hovers. The whole-text
+     * match still keeps relayed player chat (channel / rank prefix) out.
+     */
     private static ChatPattern pattern(String name, Pattern p) {
-        return ChatPattern.builder(name, p.pattern()).anyRuns().build();
+        return ChatPattern.builder(name, p.pattern()).anyRuns().allowInteractive().build();
     }
 }
