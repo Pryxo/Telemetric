@@ -15,10 +15,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -54,6 +57,7 @@ public final class TrackingStore {
     private final Path file;
     /** Scope to drop key to the kills without it. */
     private final Map<String, Map<String, Integer>> pity = new HashMap<>();
+    private final Map<String, Set<String>> settled = new HashMap<>();
     private final Map<String, PityScopes.HardcoreChar> hardcore = new LinkedHashMap<>();
     private String scope = PityScopes.NORMAL;
     private final Map<String, Integer> stats = new HashMap<>();
@@ -126,8 +130,32 @@ public final class TrackingStore {
         return scope;
     }
 
+    public synchronized boolean settle(String dropKey) {
+        boolean was = !settled.computeIfAbsent(scope, k -> new HashSet<>()).add(dropKey);
+        if (!was) changed();
+        return was;
+    }
+
+    /**
+     * Marks every key as settled in the active scope, so its next drop is trusted and reported (dev command
+     * {@code /tm pity-trust}, for characters that were made with the mod running). Returns how many were new.
+     */
+    public synchronized int settleAll(Iterable<String> dropKeys) {
+        Set<String> s = settled.computeIfAbsent(scope, k -> new HashSet<>());
+        int added = 0;
+        for (String k : dropKeys) if (s.add(k)) added++;
+        if (added > 0) changed();
+        return added;
+    }
+
+    private void unsettle(String scope, String dropKey) {
+        Set<String> s = settled.get(scope);
+        if (s != null && s.remove(dropKey)) changed();
+    }
+
     /** Sets a counter by hand (Pity Counter → Editor, Melinoe import). 0 or less removes it. */
     public synchronized void setPity(String dropKey, int count) {
+        unsettle(scope, dropKey);
         if (count <= 0) {
             Map<String, Integer> p = pity.get(scope);
             if (p == null || p.remove(dropKey) == null) return;
@@ -144,11 +172,14 @@ public final class TrackingStore {
      */
     public synchronized int renameKeys(Map<String, String> oldToNew) {
         int moved = 0;
-        for (Map<String, Integer> p : pity.values()) {
+        for (Map.Entry<String, Map<String, Integer>> pool : pity.entrySet()) {
+            Map<String, Integer> p = pool.getValue();
             for (Map.Entry<String, String> e : oldToNew.entrySet()) {
                 Integer n = p.remove(e.getKey());
                 if (n == null) continue;
                 p.merge(e.getValue(), n, Integer::sum);
+                unsettle(pool.getKey(), e.getKey());
+                unsettle(pool.getKey(), e.getValue());
                 moved++;
             }
         }
@@ -159,6 +190,7 @@ public final class TrackingStore {
     /** Clears a whole scope (a new season, where every seasonal character starts at 0). Returns how many counters it had. */
     public synchronized int clearPityScope(String scope) {
         Map<String, Integer> old = pity.remove(scope);
+        settled.remove(scope);
         changed();
         return old == null ? 0 : old.size();
     }
@@ -215,6 +247,11 @@ public final class TrackingStore {
             if (!e.getValue().isEmpty()) pools.add(e.getKey(), GSON.toJsonTree(new TreeMap<>(e.getValue())));
         }
         root.add("pity", pools);
+        JsonObject firm = new JsonObject();
+        for (Map.Entry<String, Set<String>> e : new TreeMap<>(settled).entrySet()) {
+            if (!e.getValue().isEmpty()) firm.add(e.getKey(), GSON.toJsonTree(new TreeSet<>(e.getValue())));
+        }
+        root.add("settled", firm);
         JsonArray chars = new JsonArray();
         for (PityScopes.HardcoreChar c : hardcore.values()) {
             JsonObject o = new JsonObject();
@@ -249,6 +286,14 @@ public final class TrackingStore {
                     }
                 }
             }
+            JsonObject firm = root.getAsJsonObject("settled");
+            if (firm != null) {
+                for (Map.Entry<String, JsonElement> e : firm.entrySet()) {
+                    if (!e.getValue().isJsonArray()) continue;
+                    Set<String> into = settled.computeIfAbsent(e.getKey(), k -> new HashSet<>());
+                    for (JsonElement key : e.getValue().getAsJsonArray()) if (key.isJsonPrimitive()) into.add(key.getAsString());
+                }
+            }
             JsonArray chars = root.getAsJsonArray("hardcore");
             if (chars != null) {
                 for (JsonElement el : chars) {
@@ -268,6 +313,7 @@ public final class TrackingStore {
         } catch (IOException | RuntimeException e) {
             Telemetric.LOGGER.warn("Tracking data {} unreadable, backed up, starting empty: {}", file, e.toString());
             pity.clear();
+            settled.clear();
             hardcore.clear();
             stats.clear();
             AtomicFiles.backupCorrupt(file); // keep a copy, because the next save would overwrite it

@@ -88,11 +88,15 @@ public final class SoundEdits {
         putAll(java.util.List.of(edit));
     }
 
-    /** Adds or replaces these edits (invalid ones are skipped) and saves. */
+    /** Adds or replaces these edits (invalid ones are skipped, a no-op volume/pitch adjust removes the edit) and saves. */
     public static synchronized void putAll(Collection<SoundEdit> add) {
         ensureLoaded();
         Map<String, SoundEdit> next = new TreeMap<>(edits);
-        for (SoundEdit e : add) if (e != null && e.isValid()) next.put(e.id(), e);
+        for (SoundEdit e : add) {
+            if (e == null || !e.isValid()) continue;
+            if (e.isNoOp()) next.remove(e.id());
+            else next.put(e.id(), e);
+        }
         commit(next);
     }
 

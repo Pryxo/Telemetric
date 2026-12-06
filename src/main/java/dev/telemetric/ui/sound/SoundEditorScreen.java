@@ -293,7 +293,9 @@ public class SoundEditorScreen extends Screen {
         });
     }
 
-    private void nudge(SoundEdit e, boolean volume, int dir) {
+    /** One 5 % step of volume or pitch; an unedited sound gets an Adjust edit (the original, only louder/quieter/higher/lower). */
+    private void nudge(String id, SoundEdit e, boolean volume, int dir) {
+        if (e == null) e = SoundEdit.adjust(id, 1f, 1f);
         if (volume) SoundEdits.put(e.withVolume(Math.round(e.volume() * 20 + dir) / 20f));
         else SoundEdits.put(e.withPitch(Math.round(e.pitch() * 20 + dir) / 20f));
     }
@@ -608,7 +610,8 @@ public class SoundEditorScreen extends Screen {
         if (sel) r.rect(x, y + 4, 2, TILE_H - 8, p.accent());
         else if (picking && over) r.outline(x, y, w, TILE_H, p.accent());
         SoundEdit edit = SoundEdits.get(s.id());
-        String icon = edit == null ? "music" : edit.kind() == SoundEdit.Kind.MUTE ? "volume-x" : "file-music";
+        String icon = edit == null ? "music" : edit.kind() == SoundEdit.Kind.MUTE ? "volume-x"
+                : edit.kind() == SoundEdit.Kind.ADJUST ? "volume-2" : "file-music";
         r.icon(icon, x + 11, y + TILE_H / 2.0, Icons.SIZE + 2, edit != null ? p.accent() : ColorUtil.lerp(p.textMuted(), p.text(), h));
         int textW = w - 26 - (s.fromServer() ? 10 : 0);
         String name = !query.isEmpty() || view != View.FOLDER ? SoundEdit.shortId(s.id()) : s.name();
@@ -694,16 +697,17 @@ public class SoundEditorScreen extends Screen {
         iconButton(p, "d:play", "play", bx, by, loaded, false, edit != null ? "Play (with your edit)" : "Play",
                 () -> play(s, false), mx, my);
         bx -= GAP;
-        if (edit != null && edit.kind() != SoundEdit.Kind.MUTE) {
-            bx = valueChip(p, "chip:pitch", String.format(Locale.ROOT, "Pitch %.2fx", edit.pitch()), bx, by,
-                    () -> nudge(edit, false, 1), () -> nudge(edit, false, -1), mx, my);
-            bx = valueChip(p, "chip:vol", "Vol " + Math.round(edit.volume() * 100) + "%", bx, by,
-                    () -> nudge(edit, true, 1), () -> nudge(edit, true, -1), mx, my);
+        if (loaded && (edit == null || edit.kind() != SoundEdit.Kind.MUTE)) {
+            float pitch = edit == null ? 1f : edit.pitch(), volume = edit == null ? 1f : edit.volume();
+            bx = valueChip(p, "chip:pitch", String.format(Locale.ROOT, "Pitch %.2fx", pitch), bx, by,
+                    () -> nudge(s.id(), edit, false, 1), () -> nudge(s.id(), edit, false, -1), mx, my);
+            bx = valueChip(p, "chip:vol", "Vol " + Math.round(volume * 100) + "%", bx, by,
+                    () -> nudge(s.id(), edit, true, 1), () -> nudge(s.id(), edit, true, -1), mx, my);
         }
 
         // text, left
         int textW = bx - (x + 22) - GAP;
-        r.icon(edit == null ? "music" : "file-music", x + 11, y + 12, Icons.SIZE, edit != null ? p.accent() : p.textMuted());
+        r.icon(edit == null ? "music" : edit.kind() == SoundEdit.Kind.ADJUST ? "volume-2" : "file-music", x + 11, y + 12, Icons.SIZE, edit != null ? p.accent() : p.textMuted());
         String state = edit == null ? "" : "  " + edit.describe();
         String idText = r.trim(s.id(), Math.max(20, textW - r.textWidth(r.trim(state, textW / 2))));
         r.text(idText, x + 22, y + 8, p.text());

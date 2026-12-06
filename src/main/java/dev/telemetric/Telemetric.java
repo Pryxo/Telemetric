@@ -122,6 +122,12 @@ public final class Telemetric implements ClientModInitializer {
             showUpdateNotice();
         }
         wasOnTelos = onTelos;
+        if (client.level != lastLevel) {
+            // new world (join, realm/dungeon switch): show the update block again
+            lastLevel = client.level;
+            updateShown = false;
+            if (client.level != null) showUpdateNotice();
+        }
         dev.telemetric.api.PartyClient.tickPresence(onTelos); // party members off Telos show as offline
         if (!onTelos) {
             Keybinds.consumeOpenGui(); // throw away presses made off Telos
@@ -159,8 +165,9 @@ public final class Telemetric implements ClientModInitializer {
     }
 
     private boolean updateShown;
+    private Object lastLevel;
 
-    /** Posts the update block once per start, the first time we're on Telos and a newer release is known. */
+    /** Posts the update block once per world, when we're on Telos and a newer release is known. */
     private void showUpdateNotice() {
         var r = dev.telemetric.api.UpdateChecker.newerVersion();
         if (updateShown || r == null || !ServerGate.onTelos()) return;

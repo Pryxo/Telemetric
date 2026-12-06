@@ -28,6 +28,8 @@ This project was heavily inspired by [Melinoe](https://modrinth.com/mod/melinoe)
 I took significant inspiration from its concepts and implementation.
 Full credit goes to the original author(s) of Melinoe for the ideas and work that inspired this project.
 
+The View Model module is based on the idea of [View-Model](https://github.com/I-No-oNe/View-Model) by I-No-oNe.
+
 Special thanks to [rasmusaj2](<https://discord.com/users/236810605024116737>) for providing the API used by this project.
 
 ## Installation

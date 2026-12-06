@@ -45,6 +45,7 @@ import dev.telemetric.module.impl.visual.BossBarScaleModule;
 import dev.telemetric.module.impl.visual.TooltipScaleModule;
 import dev.telemetric.module.impl.visual.BossStageTrackerModule;
 import dev.telemetric.module.impl.visual.CameraModule;
+import dev.telemetric.module.impl.visual.ViewModelModule;
 import dev.telemetric.module.impl.visual.CustomBagsModule;
 import dev.telemetric.module.impl.visual.SoundEditorModule;
 import dev.telemetric.module.impl.visual.SoundFinderModule;
@@ -120,6 +121,7 @@ public final class ModuleManager {
         register(new HitboxesModule());
         register(new PlayerSizeModule());
         register(new HideArmorModule());
+        register(new ViewModelModule());
         NametagModule nametag = register(new NametagModule()); // every name tag edit: Status Title, Player Currency
         register(nametag.colorsHud()); // hidden HUD element, toggled by Show Status Colors
         register(new HidePlayersModule());

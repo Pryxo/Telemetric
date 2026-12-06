@@ -48,6 +48,7 @@ public final class RealmBossTracker {
         private State state;
         private String calledBy;
         private long portalUntil;
+        private long respawnAt;
 
         Tracked(Boss boss, String name, Spot spot, State state, boolean marker) {
             this.boss = boss;
@@ -66,7 +67,16 @@ public final class RealmBossTracker {
         public int portalSeconds(long now) {
             return state == State.PORTAL ? (int) Math.max(0, (portalUntil - now + 999) / 1000) : 0;
         }
+
+        /** Seconds until the boss respawns, once its portal has closed (0 if unknown or up again). */
+        public int respawnSeconds(long now) {
+            if (respawnAt == 0 || state == State.PORTAL || state == State.ALIVE) return 0;
+            return (int) Math.max(0, (respawnAt - now + 999) / 1000);
+        }
     }
+
+    /** Realm boss respawn timer, counted from the kill. */
+    public static final int RESPAWN_SECONDS = 250;
 
     private static final Pattern MENU_NAME = Pattern.compile("» \\[(.+?)] «");
     private static final Pattern PROGRESS = Pattern.compile("\\((\\d+)/(\\d+)\\)");
@@ -340,7 +350,9 @@ public final class RealmBossTracker {
     private void openPortal(String name, Boss boss) {
         Tracked t = set(name, State.PORTAL);
         if (t == null) return;
-        t.portalUntil = System.currentTimeMillis() + boss.tracker().portalSeconds() * 1000L;
+        long now = System.currentTimeMillis();
+        t.portalUntil = now + boss.tracker().portalSeconds() * 1000L;
+        t.respawnAt = now + RESPAWN_SECONDS * 1000L; // the respawn timer starts at the kill
     }
 
     private synchronized void onSpawned(MatchResult m) {

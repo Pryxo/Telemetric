@@ -52,6 +52,8 @@ public final class BossTrackerModule extends LinesHudModule {
             "Someone is fighting it", 0xFF55FF55, false)));
     private final ColorSetting portalColor = add(colors.child(new ColorSetting("Portal Color",
             "Defeated, portal open", 0xFFFFD700, false)));
+    private final ColorSetting respawnColor = add(colors.child(new ColorSetting("Respawn Color",
+            "Portal closed, respawn countdown", 0xFF55C8FF, false)));
     private final ColorSetting idleColor = add(colors.child(new ColorSetting("Idle Color",
             "Not spawned (always-present bosses) / defeated", 0xFF555555, false)));
 
@@ -195,6 +197,11 @@ public final class BossTrackerModule extends LinesHudModule {
     }
 
 
+    @Override
+    protected String separator() {
+        return " ";
+    }
+
     private static int order(State s) {
         return switch (s) {
             case PORTAL -> 0;
@@ -208,8 +215,11 @@ public final class BossTrackerModule extends LinesHudModule {
         List<TextRun> runs = new ArrayList<>(3);
         switch (t.state()) {
             case PORTAL -> runs.add(new TextRun("Portal " + t.portalSeconds(now) + "s", portalColor.get(), null));
-            case IDLE -> runs.add(new TextRun("Idle", idleColor.get(), null));
-            case DEFEATED -> runs.add(new TextRun("Defeated", idleColor.get(), null));
+            case IDLE, DEFEATED -> {
+                int r = t.respawnSeconds(now);
+                if (r > 0) runs.add(new TextRun("Respawn " + r + "s", respawnColor.get(), null));
+                else runs.add(new TextRun(t.state() == State.IDLE ? "Idle" : "Defeated", idleColor.get(), null));
+            }
             case ALIVE -> {
                 if (t.calledBy() != null) runs.add(new TextRun(t.calledBy() + " ", fightingColor.get(), null));
             }

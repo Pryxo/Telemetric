@@ -10,8 +10,8 @@ import java.util.regex.Pattern;
  * @param file   {@link Kind#FILE}: stored audio file name in {@link SoundEdits#FILES} ({@code <hash>.ogg|wav|mp3})
  * @param label  {@link Kind#FILE}: the name of the file the player picked (display only)
  * @param sound  {@link Kind#SOUND}: the other sound event id that plays instead
- * @param volume 0..1, multiplies the replacement's own volume
- * @param pitch  0.5..2, multiplies the replacement's own pitch
+ * @param volume 0..2, multiplies the replacement's (or, for {@link Kind#ADJUST}, the original's) own volume
+ * @param pitch  0.5..2, multiplies the replacement's (or the original's) own pitch
  */
 public record SoundEdit(String id, Kind kind, String file, String label, String sound, float volume, float pitch) {
 
@@ -21,7 +21,9 @@ public record SoundEdit(String id, Kind kind, String file, String label, String 
         /** Another sound of the game (or the server pack). */
         SOUND,
         /** Silence. */
-        MUTE;
+        MUTE,
+        /** The original sound, only its volume / pitch changed. */
+        ADJUST;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -33,11 +35,11 @@ public record SoundEdit(String id, Kind kind, String file, String label, String 
         }
     }
 
-    public static final float MIN_PITCH = 0.5f, MAX_PITCH = 2f;
+    public static final float MIN_PITCH = 0.5f, MAX_PITCH = 2f, MAX_VOLUME = 2f;
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     public SoundEdit {
-        volume = Math.clamp(volume, 0f, 1f);
+        volume = Math.clamp(volume, 0f, MAX_VOLUME);
         pitch = Math.clamp(pitch, MIN_PITCH, MAX_PITCH);
     }
 
@@ -53,6 +55,16 @@ public record SoundEdit(String id, Kind kind, String file, String label, String 
         return new SoundEdit(id, Kind.MUTE, null, null, null, 1f, 1f);
     }
 
+    /** The original sound at the given volume / pitch (both 1 = no change). */
+    public static SoundEdit adjust(String id, float volume, float pitch) {
+        return new SoundEdit(id, Kind.ADJUST, null, null, null, volume, pitch);
+    }
+
+    /** True for an {@link Kind#ADJUST} that changes nothing (volume and pitch both 1), i.e. the same as no edit. */
+    public boolean isNoOp() {
+        return kind == Kind.ADJUST && volume == 1f && pitch == 1f;
+    }
+
     public SoundEdit withVolume(float v) {
         return new SoundEdit(id, kind, file, label, sound, v, pitch);
     }
@@ -65,13 +77,21 @@ public record SoundEdit(String id, Kind kind, String file, String label, String 
         return new SoundEdit(id, kind, newFile, label, sound, volume, pitch);
     }
 
-    /** Short description for the UI ("my_levelup.ogg", "→ block.note_block.pling", "Muted"). */
+    /** Short description for the UI ("my_levelup.ogg", "→ block.note_block.pling", "Muted", "Vol 50% · Pitch 1.20x"). */
     public String describe() {
         return switch (kind) {
             case FILE -> label == null || label.isBlank() ? "Custom file" : label;
             case SOUND -> "→ " + shortId(sound);
             case MUTE -> "Muted";
+            case ADJUST -> adjustText();
         };
+    }
+
+    private String adjustText() {
+        String vol = volume != 1f ? "Vol " + Math.round(volume * 100) + "%" : null;
+        String pit = pitch != 1f ? String.format(Locale.ROOT, "Pitch %.2fx", pitch) : null;
+        if (vol != null && pit != null) return vol + " · " + pit;
+        return vol != null ? vol : pit != null ? pit : "Adjusted";
     }
 
     /** True if every field a sound event needs is there and well-formed. */
@@ -80,7 +100,7 @@ public record SoundEdit(String id, Kind kind, String file, String label, String 
         return switch (kind) {
             case FILE -> SoundEdits.isStoredName(file);
             case SOUND -> isSoundId(sound) && !sound.equals(id);
-            case MUTE -> true;
+            case MUTE, ADJUST -> true;
         };
     }
 

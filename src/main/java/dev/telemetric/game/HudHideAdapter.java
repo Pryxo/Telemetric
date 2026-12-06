@@ -44,6 +44,12 @@ public final class HudHideAdapter {
                 || (duringStatic && glyph >= STATIC_FIRST && glyph <= STATIC_LAST);
     }
 
+    /** True while any of the full-screen Telos titles (black, white, static) covers the screen. */
+    public static boolean fullscreenTitle() {
+        int glyph = titleGlyph();
+        return glyph == BLACK || glyph == WHITE || (glyph >= STATIC_FIRST && glyph <= STATIC_LAST);
+    }
+
     /** The codepoint of a single-glyph title on screen, or -1. */
     private static int titleGlyph() {
         Minecraft mc = Minecraft.getInstance();

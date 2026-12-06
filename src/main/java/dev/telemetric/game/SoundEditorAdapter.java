@@ -125,6 +125,10 @@ public final class SoundEditorAdapter {
             events.addSound(new Swap(Identifier.parse(edit.sound()), edit.volume(), edit.pitch()));
             return events;
         }
+        if (edit.kind() == SoundEdit.Kind.ADJUST) { // the original itself (unedited registry entry), scaled
+            events.addSound(new Swap(id, edit.volume(), edit.pitch()));
+            return events;
+        }
         String stem = edit.file().substring(0, edit.file().indexOf('.'));
         Path file = SoundEdits.audioPath(edit.file());
         long size;
@@ -148,7 +152,7 @@ public final class SoundEditorAdapter {
         return 16;
     }
 
-    /** Plays one of another event's sounds (looked up without edits, so swaps never chain or loop). */
+    /** Plays one of another event's (or, for an Adjust, its own) sounds, looked up without edits so swaps never chain or loop. */
     private record Swap(Identifier target, float volume, float pitch) implements Weighted<Sound> {
         @Override
         public int getWeight() {

@@ -77,6 +77,15 @@ public final class PityScopes {
         return modeKnown;
     }
 
+    /**
+     * True if {@link #scope()} is the character you're playing now: the mode is known and, on hardcore / group, the
+     * character is bound. Right after joining (and while its Tab stats settle) the scope is still the last or fallback
+     * one even though {@link #modeKnown()} is already true.
+     */
+    public synchronized boolean resolved() {
+        return modeKnown && !pending;
+    }
+
     /** A readable name for a scope ("Normal", "Seasonal", "Hardcore Knight"). */
     public static String label(String scope, TrackingStore store) {
         if (SEASONAL.equals(scope)) return "Seasonal";
