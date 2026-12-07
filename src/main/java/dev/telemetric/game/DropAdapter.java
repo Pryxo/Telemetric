@@ -5,6 +5,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -28,8 +30,11 @@ public final class DropAdapter {
         /** A loot bag dropped. {@code totem} is the item model path without the namespace ({@code mob/pouch/royal_totem}). */
         default void bagPopped(String totem) {}
 
-        /** A dropped item is glowing near you after a bag opened. {@code model} is its full item model id. */
-        default void itemGlowing(String model) {}
+        /**
+         * A dropped item is glowing near you after a bag opened. {@code model} is its full item model id; {@code shiny}
+         * = the stack is marked shiny ({@link #isShiny}), since a shiny can carry the normal item's model.
+         */
+        default void itemGlowing(String model, boolean shiny) {}
     }
 
     private static final String OPEN_SOUND = "noise:player.bags.open";
@@ -83,7 +88,21 @@ public final class DropAdapter {
             Identifier model = e.getItem().get(DataComponents.ITEM_MODEL);
             if (model == null) continue;
             String id = model.toString();
-            for (Listener l : LISTENERS) l.itemGlowing(id);
+            boolean shiny = isShiny(e.getItem());
+            for (Listener l : LISTENERS) l.itemGlowing(id, shiny);
         }
+    }
+
+    /**
+     * Whether a Telos item stack is a shiny: the {@code telos:shiny} tooltip style, or a {@code shiny} entry in its
+     * {@code realm:data_features}. Not verified on a real dropped shiny; the drop line still decides (LootTracker).
+     */
+    static boolean isShiny(ItemStack stack) {
+        Identifier style = stack.get(DataComponents.TOOLTIP_STYLE);
+        if (style != null && "shiny".equals(style.getPath())) return true;
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null || data.isEmpty()) return false;
+        Tag features = data.copyTag().getCompoundOrEmpty("PublicBukkitValues").get("realm:data_features");
+        return features != null && features.toString().replace("\\\"", "\"").contains("\"shiny\"");
     }
 }

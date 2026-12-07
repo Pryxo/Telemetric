@@ -1,6 +1,9 @@
 package dev.telemetric.module.impl.social;
 
+import dev.telemetric.api.HeadStatusApi;
+import dev.telemetric.api.HeadStatusCache;
 import dev.telemetric.api.PartyClient;
+import dev.telemetric.data.TelosData;
 import dev.telemetric.api.PartyClient.Member;
 import dev.telemetric.api.PartyClient.Party;
 import dev.telemetric.api.PartyClient.Status;
@@ -35,10 +38,15 @@ public final class PartyHud extends HudModule {
 
     private static final int ICON = 8, GAP = 3, ROW_GAP = 2;
     private static final String HP_FULL = "Current/Max", HP_PERCENT = "Percent", HP_CURRENT = "Current";
+    private static final String LAYOUT_CLASSIC = "Classic", LAYOUT_COMPACT = "Compact";
+    private static final int AVATAR = 16, BADGE = 11, BAR_H = 2, BAR_MIN_W = 30;
     private static final String CLASS_TEX = "telos:textures/glyph/tooltip/symbol/";
 
     private final PartyModule module;
 
+    private final ModeSetting layout = add(new ModeSetting("Layout",
+            "Classic: one line per member. Compact: big head, name + level, location below, thin HP bar",
+            LAYOUT_CLASSIC, LAYOUT_CLASSIC, LAYOUT_COMPACT));
     private final BooleanSetting showSelf = add(new BooleanSetting("Show Yourself", "Also list your own row", false));
     private final BooleanSetting showHeads = add(new BooleanSetting("Show Heads", "Player head in front of each row", true));
     private final BooleanSetting showClass = add(new BooleanSetting("Show Class Icon", "The member's class symbol", true));
@@ -47,6 +55,9 @@ public final class PartyHud extends HudModule {
     private final BooleanSetting showNames = add(new BooleanSetting("Show Names", "The member's name", true));
     private final NumberSetting maxName = add(new NumberSetting("Max Name Length",
             "Longer names are cut (…)", 16, 3, 16, 1).visibleWhen(showNames::get));
+    private final BooleanSetting showLevel = add(new BooleanSetting("Show Level", "The member's level after the name", true));
+    private final BooleanSetting showStatusTitle = add(new BooleanSetting("Show Status Title",
+            "The member's equipped head status (same as the Nametag Status Title), in front of the location", true));
     private final BooleanSetting showLeader = add(new BooleanSetting("Show Leader Star", "★ in front of the leader", true));
     private final ModeSetting hpFormat = add(new ModeSetting("HP", "How HP is shown",
             HP_FULL, HP_FULL, HP_PERCENT, HP_CURRENT, "Off"));
@@ -60,7 +71,8 @@ public final class PartyHud extends HudModule {
             "Longer realm / dungeon / boss names are cut (…)", 20, 4, 32, 1).visibleWhen(showLocation::get));
 
     private final HudColor titleColor, leaderColor, nameColor, offlineColor, hpColor, lowHpColor, realmColor,
-            dungeonColor, bossColor, distanceColor, separatorColor;
+            dungeonColor, bossColor, distanceColor, separatorColor, levelColor, hpBackColor,
+            statusTitleColor;
 
     PartyHud(PartyModule module) {
         super("Party HUD", "Your party members with head, class, HP and location", Category.SOCIAL, 0.0, 0.35, true);
@@ -78,6 +90,13 @@ public final class PartyHud extends HudModule {
         bossColor = hudColor("Boss", "The realm boss a member is at", () -> 0xFF55BBFF);
         distanceColor = paletteColor("Distance", "Blocks away", Theme::textMuted);
         separatorColor = paletteColor("Separator", "The · between parts", Theme::textDisabled);
+        levelColor = paletteColor("Level", "The level after a member's name", Theme::textMuted);
+        statusTitleColor = hudColor("Status Title", "A member's equipped head status", () -> 0xFFD67CFF);
+        hpBackColor = hudColor("HP Bar Background", "The empty part of the Compact HP bar", () -> 0x60000000);
+    }
+
+    private boolean compact() {
+        return layout.is(LAYOUT_COMPACT);
     }
 
     @Override
@@ -98,7 +117,15 @@ public final class PartyHud extends HudModule {
         }
     }
 
-    private record Row(List<Part> parts) {}
+    /**
+     * One member. Classic uses only {@code parts} (one line). Compact uses {@code head}/{@code cls} as the avatar,
+     * {@code parts} as the top line, {@code sub} as the dim second line and {@code hp} (0-1, or -1 = no bar).
+     */
+    private record Row(List<Part> parts, List<Part> sub, double hp, boolean lowHp, Part head, Part cls) {
+        Row(List<Part> parts) {
+            this(parts, List.of(), -1, false, null, null);
+        }
+    }
 
     private String title() {
         Party p = PartyClient.party();
@@ -123,56 +150,100 @@ public final class PartyHud extends HudModule {
 
     private Row row(Member m, boolean leader, Status s, TelosServer here, Point pos, boolean self) {
         boolean off = !m.online();
-        List<Part> parts = new ArrayList<>(8);
-        if (showHeads.get()) parts.add(new Part(null, null, off, PlayerHeadAdapter.skin(m.uuid()), null, null));
+        Part head = showHeads.get() ? new Part(null, null, off, PlayerHeadAdapter.skin(m.uuid()), null, null) : null;
+        Part cls = null, mode = null;
         if (s != null && showClass.get() && s.classIndex() > 0) {
             String tex = CLASS_TEX + TelosCharacter.CLASSES.get(s.classIndex() - 1) + "0.png";
-            if (ResourceAdapter.exists(tex)) parts.add(new Part(null, null, off, null, tex, null));
+            if (ResourceAdapter.exists(tex)) cls = new Part(null, null, off, null, tex, null);
         }
         if (s != null && showMode.get() && s.modeGlyph() != 0 && s.modeFont().startsWith("telos:")) {
-            parts.add(new Part(null, null, off, null, null,
-                    new HudIcon.Glyph(Character.toString(s.modeGlyph()), s.modeFont())));
+            mode = new Part(null, null, off, null, null,
+                    new HudIcon.Glyph(Character.toString(s.modeGlyph()), s.modeFont()));
         }
-        if (leader && showLeader.get()) parts.add(Part.text(showNames.get() ? "★ " : "★", leaderColor, off));
-        if (showNames.get()) parts.add(Part.text(cut(m.name(), maxName.getInt()), nameColor, off));
+        int level = s != null && !off ? s.level() : 0;
 
-        List<Part> info = new ArrayList<>(3);
-        if (off) {
-            info.add(Part.text("offline", offlineColor, true));
-        } else if (s != null) {
+        double frac = -1;
+        String hpText = null;
+        List<Part> loc = new ArrayList<>(3);
+        if (!off && s != null) {
             if (!hpFormat.is("Off") && s.maxHp() > 0) {
-                double frac = (double) s.hp() / s.maxHp();
-                String hp = switch (hpFormat.get()) {
+                frac = Math.clamp((double) s.hp() / s.maxHp(), 0, 1);
+                hpText = switch (hpFormat.get()) {
                     case HP_PERCENT -> Math.round(frac * 100) + "%";
                     case HP_CURRENT -> s.hp() + " HP";
                     default -> s.hp() + "/" + s.maxHp();
                 };
-                info.add(Part.text(hp, frac * 100 < lowHp.get() ? lowHpColor : hpColor, false));
             }
             if (!self) {
                 boolean sameRealm = here != null && !s.realm().isEmpty() && here.realm().equalsIgnoreCase(s.realm());
                 if (sameRealm && showDistance.get() && s.hasPos() && pos != null) {
                     double dx = s.x() + 0.5 - pos.x(), dy = s.y() - pos.y(), dz = s.z() + 0.5 - pos.z();
-                    info.add(Part.text(Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz)) + "m", distanceColor, false));
+                    loc.add(Part.text(Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz)) + "m", distanceColor, false));
                 }
                 if (showLocation.get() && s.inDungeon() && !s.area().isEmpty()) {
-                    info.add(Part.text(cut(s.area(), maxLocation.getInt()), dungeonColor, false));
+                    loc.add(Part.text(cut(s.area(), maxLocation.getInt()), dungeonColor, false));
                 } else if (showLocation.get() && s.atBoss() && !s.area().isEmpty()) {
-                    info.add(Part.text(cut(s.area(), maxLocation.getInt()), bossColor, false));
+                    loc.add(Part.text(cut(s.area(), maxLocation.getInt()), bossColor, false));
                     if (!sameRealm && !s.realm().isEmpty()) {
-                        info.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
+                        loc.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
                     }
                 } else if (showLocation.get() && !sameRealm && !s.realm().isEmpty()) {
-                    info.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
+                    loc.add(Part.text(cut(s.realm(), maxLocation.getInt()), realmColor, false));
                 }
             }
         }
-        boolean hasText = parts.stream().anyMatch(pt -> pt.text() != null);
-        for (int i = 0; i < info.size(); i++) {
-            if (i > 0 || hasText) parts.add(Part.text(i == 0 && hasText ? "  " : " · ", separatorColor, off));
-            parts.add(info.get(i));
+        if (!off && showStatusTitle.get()) {
+            // HeadStatusCache batches unknown members into one /status-bulk request
+            HeadStatusCache.get(m.uuid()).ifPresent(st -> loc.add(0, statusTitle(st)));
         }
-        return new Row(parts);
+        return assemble(off, leader, m.name(), head, cls, mode, level, frac, hpText, loc);
+    }
+
+    /** "#3 Luna Kills" (rank only when the member has one). */
+    private Part statusTitle(HeadStatusApi.HeadStatus st) {
+        String name = TelosData.STATUS_ICONS.get().name(st.id());
+        if (name == null) name = HeadStatusApi.statusName(st.id());
+        String text = (st.position() > 0 ? "#" + st.position() + " " : "") + name;
+        return Part.text(cut(text, maxLocation.getInt()), statusTitleColor, false);
+    }
+
+    /** Builds a row in the current layout from its pieces (shared by real rows and the editor placeholder). */
+    private Row assemble(boolean off, boolean leader, String name, Part head, Part cls, Part mode, int level,
+                         double frac, String hpText, List<Part> loc) {
+        boolean low = frac >= 0 && frac * 100 < lowHp.get();
+        List<Part> top = new ArrayList<>(8);
+        if (!compact()) {
+            if (head != null) top.add(head);
+            if (cls != null) top.add(cls);
+        }
+        if (mode != null) top.add(mode);
+        if (leader && showLeader.get()) top.add(Part.text(showNames.get() ? "★ " : "★", leaderColor, off));
+        if (showNames.get()) top.add(Part.text(cut(name, maxName.getInt()), nameColor, off));
+        if (showLevel.get() && level > 0) top.add(Part.text((top.isEmpty() ? "" : " ") + level, levelColor, off));
+
+        if (compact()) {
+            if (off) top.add(Part.text(top.isEmpty() ? "offline" : "  offline", offlineColor, true));
+            return new Row(top, joined(loc, false, off), off ? -1 : frac, low, head, cls);
+        }
+        List<Part> info = new ArrayList<>(4);
+        if (off) info.add(Part.text("offline", offlineColor, true));
+        else {
+            if (hpText != null) info.add(Part.text(hpText, low ? lowHpColor : hpColor, false));
+            info.addAll(loc);
+        }
+        boolean hasText = top.stream().anyMatch(pt -> pt.text() != null);
+        top.addAll(joined(info, hasText, off));
+        return new Row(top);
+    }
+
+    /** {@code parts} with " · " between them (and a wider gap in front when {@code lead}). */
+    private List<Part> joined(List<Part> parts, boolean lead, boolean off) {
+        List<Part> out = new ArrayList<>(parts.size() * 2);
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0 || lead) out.add(Part.text(i == 0 ? "  " : " · ", separatorColor, off));
+            out.add(parts.get(i));
+        }
+        return out;
     }
 
     private static String cut(String s, int max) {
@@ -180,17 +251,14 @@ public final class PartyHud extends HudModule {
     }
 
     private List<Row> placeholder() {
-        List<Row> out = new ArrayList<>(2);
-        out.add(new Row(List.of(new Part(null, null, false, null, null, null), Part.text("★ ", leaderColor, false),
-                Part.text(cut("Leader", maxName.getInt()), nameColor, false), Part.text("  ", separatorColor, false),
-                Part.text("1840/2100", hpColor, false), Part.text(" · ", separatorColor, false),
-                Part.text("24m", distanceColor, false), Part.text(" · ", separatorColor, false),
-                Part.text(cut("Reaper", maxLocation.getInt()), bossColor, false))));
-        out.add(new Row(List.of(new Part(null, null, false, null, null, null),
-                Part.text(cut("Member", maxName.getInt()), nameColor, false), Part.text("  ", separatorColor, false),
-                Part.text("310/1500", lowHpColor, false), Part.text(" · ", separatorColor, false),
-                Part.text(cut("Ancient Ruins", maxLocation.getInt()), dungeonColor, false))));
-        return out;
+        Part head = showHeads.get() ? new Part(null, null, false, null, null, null) : null;
+        return List.of(
+                assemble(false, true, "Leader", head, null, null, 42, 1840 / 2100.0, "1840/2100",
+                        List.of(Part.text("#3 Luna Kills", statusTitleColor, false),
+                                Part.text("24m", distanceColor, false),
+                                Part.text(cut("Reaper", maxLocation.getInt()), bossColor, false))),
+                assemble(false, false, "Member", head, null, null, 37, 310 / 1500.0, "310/1500",
+                        List.of(Part.text(cut("Ancient Ruins", maxLocation.getInt()), dungeonColor, false))));
     }
 
     // ---- layout ----
@@ -201,14 +269,36 @@ public final class PartyHud extends HudModule {
         return ICON + 2;
     }
 
-    private int rowWidth(Render2D r, Row row) {
+    private int lineWidth(Render2D r, List<Part> parts) {
         int w = 0;
-        for (Part p : row.parts()) w += partWidth(r, p);
+        for (Part p : parts) w += partWidth(r, p);
         return w;
     }
 
-    private int rowHeight(Render2D r) {
-        return Math.max(r.fontHeight(), ICON);
+    private int rowWidth(Render2D r, Row row) {
+        if (!compact()) return lineWidth(r, row.parts());
+        return avatarWidth(row) + textBlockWidth(r, row);
+    }
+
+    private int rowHeight(Render2D r, Row row) {
+        if (!compact()) return Math.max(r.fontHeight(), ICON);
+        int text = r.fontHeight();
+        if (!row.sub().isEmpty()) text += r.fontHeight() + 1;
+        if (row.hp() >= 0) text += 1 + BAR_H;
+        int avatar = row.head() != null ? AVATAR : row.cls() != null ? ICON : 0;
+        return Math.max(text, avatar);
+    }
+
+    /** Compact: width of the head (or lone class icon) plus its gap. */
+    private int avatarWidth(Row row) {
+        if (row.head() != null) return AVATAR + GAP;
+        return row.cls() != null ? ICON + GAP : 0;
+    }
+
+    /** Compact: width of the name / location / HP bar column. */
+    private int textBlockWidth(Render2D r, Row row) {
+        int w = Math.max(lineWidth(r, row.parts()), lineWidth(r, row.sub()));
+        return row.hp() >= 0 ? Math.max(w, BAR_MIN_W) : w;
     }
 
     private boolean titled() {
@@ -229,7 +319,9 @@ public final class PartyHud extends HudModule {
         List<Row> rows = rows(preview);
         if (rows.isEmpty() && !preview) return 0;
         int h = titled() ? r.fontHeight() + GAP : 0;
-        return h + rows.size() * (rowHeight(r) + ROW_GAP) - (rows.isEmpty() ? 0 : ROW_GAP);
+        int gap = compact() ? ROW_GAP + 1 : ROW_GAP;
+        for (Row row : rows) h += rowHeight(r, row) + gap;
+        return h - (rows.isEmpty() ? 0 : gap);
     }
 
     @Override
@@ -248,14 +340,57 @@ public final class PartyHud extends HudModule {
             r.text(t, alignRight ? width - r.textWidth(t) : 0, y, titleColor);
             y += r.fontHeight() + GAP;
         }
-        int rh = rowHeight(r);
+        int gap = compact() ? ROW_GAP + 1 : ROW_GAP;
         for (Row row : rows) {
+            int rh = rowHeight(r, row);
             int x = alignRight ? width - rowWidth(r, row) : 0;
-            for (Part p : row.parts()) {
-                drawPart(r, p, x, y, rh);
-                x += partWidth(r, p);
+            if (compact()) drawCompact(r, row, x, y, rh);
+            else drawLine(r, row.parts(), x, y, rh);
+            y += rh + gap;
+        }
+    }
+
+    private void drawLine(Render2D r, List<Part> parts, int x, int y, int rh) {
+        for (Part p : parts) {
+            drawPart(r, p, x, y, rh);
+            x += partWidth(r, p);
+        }
+    }
+
+    /** Head (class badge on its corner) | name + level / location / HP bar. */
+    private void drawCompact(Render2D r, Row row, int x, int y, int rh) {
+        int fh = r.fontHeight();
+        int textH = fh + (row.sub().isEmpty() ? 0 : fh + 1) + (row.hp() >= 0 ? 1 + BAR_H : 0);
+        if (row.head() != null) {
+            Part h = row.head();
+            int ay = y + (rh - AVATAR) / 2;
+            int tint = h.offline() ? 0x80FFFFFF : 0xFFFFFFFF;
+            if (h.headSkin() != null) {
+                r.texture(h.headSkin(), x, ay, AVATAR, AVATAR, 8, 8, 8, 8, 64, 64, tint);
+                r.texture(h.headSkin(), x, ay, AVATAR, AVATAR, 40, 8, 8, 8, 64, 64, tint);
+            } else {
+                r.rect(x, ay, AVATAR, AVATAR, offlineColor.get());
             }
-            y += rh + ROW_GAP;
+            if (row.cls() != null) {
+                int bx = x + AVATAR - BADGE + 1, by = ay + AVATAR - BADGE + 1;
+                r.texture(row.cls().classTex(), bx, by, BADGE, BADGE, 0, 16, 36, 36, 64, 64, tint);
+            }
+        } else if (row.cls() != null) {
+            drawPart(r, row.cls(), x, y, ICON);
+        }
+        int tx = x + avatarWidth(row);
+        int ty = y + (rh - textH) / 2;
+        drawLine(r, row.parts(), tx, ty, fh);
+        ty += fh;
+        if (!row.sub().isEmpty()) {
+            drawLine(r, row.sub(), tx, ty + 1, fh);
+            ty += fh + 1;
+        }
+        if (row.hp() >= 0) {
+            int bw = textBlockWidth(r, row);
+            int fill = (int) Math.round(bw * row.hp());
+            r.rect(tx, ty + 1, bw, BAR_H, hpBackColor.get());
+            if (fill > 0) r.rect(tx, ty + 1, fill, BAR_H, (row.lowHp() ? lowHpColor : hpColor).get());
         }
     }
 

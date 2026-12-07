@@ -22,6 +22,8 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	// MP3 decoder (LGPL, nested unmodified as jar-in-jar) for MP3 / MP3-in-WAV sound files. See docs/visual.md.
 	include(implementation("javazoom:jlayer:1.0.1"))
+	// Pure-Java H.264 decoder (BSD, jar-in-jar) for MP4 custom bag pictures. See docs/visual.md.
+	include(implementation("org.jcodec:jcodec:0.2.5"))
 }
 
 processResources {

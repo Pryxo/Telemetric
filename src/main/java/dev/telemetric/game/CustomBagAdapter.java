@@ -2,18 +2,15 @@ package dev.telemetric.game;
 
 import dev.telemetric.config.ModPaths;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
 import dev.telemetric.Telemetric;
 import dev.telemetric.data.TelosData;
 import dev.telemetric.data.TelosData.Bag;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -34,15 +31,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
- * The player's own picture (PNG/JPG/GIF) and sound (OGG/WAV/MP3) for loot bag drops.
+ * The player's own picture (PNG/APNG/JPG/GIF) and sound (OGG/WAV/MP3) for loot bag drops.
  * <p>
  * Files live in {@code config/telemetric/custom/bags/<key>.<ext>}, keyed by the bags in {@code data/tables/rarities.json}.
  * They are imported through a native file picker, so players never need to find the folder. Telos shows a drop as a
- * totem pop; {@code GameRendererMixin} hands the stack to {@link #onDropAnimation}, which switches it to the bag model
- * and writes the picture into the screen sprite in every atlas that holds it. GIFs advance each tick while the pop
- * lasts, and Shiny Effect applies {@link ShinyEffect} to the picture.
+ * totem pop; {@code GameRendererMixin} hands the stack to {@link #onDropAnimation}, which switches it to the bag's
+ * banner model (or nothing) while {@link PopPicture} draws the picture itself. GIF / APNG frames are swapped every
+ * rendered frame ({@link #onFrame}; long clips stream, see {@link AnimatedPicture}), Shiny Effect applies
+ * {@link ShinyEffect}, and Play Full Clip holds the pop on screen until the clip has played once.
  * <p>
  * {@code SoundEngineMixin} asks {@link #replaceDropSound} about each {@code noise:player.bags.create_<sound>}, and a
  * custom file plays instead if there is one ({@link SoundFiles}).
@@ -52,26 +51,30 @@ import java.util.function.Consumer;
 public final class CustomBagAdapter {
 
     public static final Path DIR = ModPaths.BAGS;
-    private static final Identifier SCREEN_SPRITE = Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, "mob/bags/image");
     private static final String DROP_SOUND = "noise:player.bags.create_";
-    private static final String[] IMAGE_EXT = {"gif", "png", "jpg", "jpeg"}, SOUND_EXT = {"ogg", "wav", "mp3"};
-    private static final long MAX_FILE_BYTES = 15L << 20, ANIM_MS = 4000, PREVIEW_REOPEN_TICKS = 40;
-    private static final String IMAGE_ONLY_MODEL = "bags/image_only", IMAGE_ONLY_LAYERED_MODEL = "bags/image_only_layered";
-    /** Share of transparent pixels from which a picture uses the see-through-sides model. */
+    private static final String[] IMAGE_EXT = {"gif", "png", "jpg", "jpeg", "mp4"}, SOUND_EXT = {"ogg", "wav", "mp3"};
+    private static final long MAX_FILE_BYTES = 15L << 20, MAX_GIF_BYTES = 50L << 20, ANIM_MS = 4000, PREVIEW_REOPEN_TICKS = 40;
+    /** Item model of a pop without the banner ({@code minecraft:empty}: the picture is all there is). */
+    private static final String NO_BANNER_MODEL = "bags/none";
+    /** Pop tick count where it's fully on screen (vanilla's curve is flat there); Play Full Clip holds it here. */
+    private static final int HOLD_TICKS = 21;
+    /** Share of transparent pixels from which a picture gets extruded walls instead of a plain slab. */
     private static final float TRANSPARENT_SHARE = 0.10f;
 
     /**
-     * Module settings. Null means off. {@code scale}: size of the drop pop while it shows a custom picture (1 = normal).
-     * {@code maxSoundSeconds}: where a custom sound is cut off. {@code stopOnWorldChange} false: a custom sound that
-     * the game stopped on a world or dimension change resumes where it was.
+     * Module settings. Null means off. {@code stopOnWorldChange} false: a custom sound that the game stopped on a world
+     * or dimension change resumes where it was. {@code maxPx}: longest side pictures decode at (Picture Quality).
+     * {@code style} gives each bag's own look (by bag key, never null).
      */
-    public record Settings(float volume, boolean showBanner, float scale, float maxSoundSeconds, boolean stopOnWorldChange,
-                           Shiny shiny, float shinyStrength, float animSpeed, float thickness) {}
+    public record Settings(boolean stopOnWorldChange, int maxPx, Function<String, Style> style) {}
 
-    /** Which pictures get the animated shiny effect ({@link ShinyEffect}). */
-    public enum Shiny { OFF, SHINY_BAG, ALL_BAGS }
-
-    private static final String SHINY_KEY = "shiny";
+    /**
+     * One bag's settings. {@code scale}: size of the drop pop while it shows a custom picture (1 = normal).
+     * {@code maxSoundSeconds}: where a custom sound is cut off. {@code shiny}: strength of the animated shiny effect
+     * ({@link ShinyEffect}), 0 = off. {@code fullClip}: the pop waits until the GIF / APNG has played once.
+     */
+    public record Style(float volume, boolean showBanner, float scale, float thickness, float animSpeed, float shiny,
+                        float maxSoundSeconds, boolean fullClip) {}
 
     private static volatile Settings settings;
     /** Scale for the pop on screen right now (1 unless it shows a custom picture). */
@@ -97,13 +100,24 @@ public final class CustomBagAdapter {
     private static long pendingTotemMs;
     private static boolean replayingTotem;
 
-    private record Decoded(FileTime mtime, List<ImageFrames.Frame> frames) {}
+    private record Decoded(FileTime mtime, int maxPx, AnimatedPicture picture) {}
+
+    private static int maxPx() {
+        Settings s = settings;
+        return s == null ? ImageFrames.MAX_SIZE : s.maxPx();
+    }
 
     private static final Map<String, Decoded> CACHE = new HashMap<>();
     private static final Set<String> DECODING = new HashSet<>();
+    /** Bag key → modified time of a picture file that failed to decode (not retried until the file changes). */
+    private static final Map<String, FileTime> FAILED = new HashMap<>();
 
-    /** The pop on screen right now: GIF frames and/or the shiny effect ({@code shiny} = strength, 0 = off). */
-    private record Anim(List<ImageFrames.Frame> frames, long start, int total, float shiny, long durationMs) {}
+    /**
+     * The pop on screen right now: its picture's playback (null for a still) and/or the shiny effect ({@code shiny} =
+     * strength, 0 = off). {@code holdUntil}: the pop stays fully on screen until then (Play Full Clip; 0 = no hold).
+     */
+    private record Anim(AnimatedPicture picture, AnimatedPicture.Playback playback, long start, float shiny,
+                        long durationMs, long holdUntil) {}
 
     private static Anim anim;
     private static boolean previewing, ticking;
@@ -140,6 +154,13 @@ public final class CustomBagAdapter {
         return file(key, SOUND_EXT) != null;
     }
 
+    /** The bag's picture file failed to decode (and hasn't changed since). */
+    public static boolean imageFailed(String key) {
+        synchronized (FAILED) {
+            return FAILED.containsKey(key);
+        }
+    }
+
     public static boolean isProcessing(String key) {
         synchronized (DECODING) {
             return DECODING.contains(key);
@@ -148,14 +169,17 @@ public final class CustomBagAdapter {
 
     /** Opens a native file picker (off the render thread), then copies the chosen file in as the bag's picture. */
     public static void pickImage(Bag bag, Consumer<String> result) {
-        pick("Picture for the " + bag.label() + " bag", new String[]{"*.png", "*.jpg", "*.jpeg", "*.gif"},
-                "Images (PNG, JPG, GIF)", path -> result.accept(importFile(bag.key(), path, IMAGE_EXT)));
+        pick("Picture for the " + bag.label() + " bag", new String[]{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.mp4"},
+                "Images / video (PNG, APNG, JPG, GIF, MP4)", path -> {
+                    String error = importFile(bag.key(), path, IMAGE_EXT, result); // success is reported once decoded
+                    if (error != null) result.accept(error);
+                });
     }
 
     /** Opens a native file picker, then copies the chosen file in as the bag's drop sound. */
     public static void pickSound(Bag bag, Consumer<String> result) {
         pick("Drop sound for the " + bag.label() + " bag", new String[]{"*.ogg", "*.wav", "*.mp3"}, "Audio (OGG, WAV, MP3)",
-                path -> result.accept(importFile(bag.key(), path, SOUND_EXT)));
+                path -> result.accept(importFile(bag.key(), path, SOUND_EXT, null)));
     }
 
     /** Deletes the bag's picture or sound. */
@@ -172,13 +196,17 @@ public final class CustomBagAdapter {
         return any;
     }
 
-    /** @return null on success, otherwise an error message for the player */
-    private static String importFile(String key, Path source, String[] exts) {
+    /**
+     * @param decoded for pictures: told the decode result later (see {@link #warm(String, Path, Consumer)})
+     * @return null if the file was copied in, otherwise an error message for the player
+     */
+    private static String importFile(String key, Path source, String[] exts, Consumer<String> decoded) {
         try {
             String name = source.getFileName().toString().toLowerCase(Locale.ROOT);
             String ext = name.substring(name.lastIndexOf('.') + 1);
             if (!List.of(exts).contains(ext)) return "Unsupported file type ." + ext;
-            if (Files.size(source) > MAX_FILE_BYTES) return "File is larger than 15 MB";
+            long max = ext.equals("gif") || ext.equals("png") ? MAX_GIF_BYTES : MAX_FILE_BYTES; // png: may be APNG
+            if (Files.size(source) > max) return "File is larger than " + (max >> 20) + " MB";
             byte[] data = Files.readAllBytes(source); // read first: the source may be one of the files deleted below
             Files.createDirectories(DIR);
             for (String e : exts) Files.deleteIfExists(DIR.resolve(key + "." + e));
@@ -186,7 +214,7 @@ public final class CustomBagAdapter {
             Files.write(target, data);
             if (exts == IMAGE_EXT) {
                 dropCache(key);
-                warm(key, target);
+                warm(key, target, decoded);
             }
             return null;
         } catch (IOException | RuntimeException e) {
@@ -219,11 +247,8 @@ public final class CustomBagAdapter {
     }
 
     private static void close(Decoded d) {
-        if (anim != null && anim.frames() == d.frames()) {
-            anim = null;
-            ShinyEffect.release();
-        }
-        for (ImageFrames.Frame f : d.frames()) f.image().close();
+        if (anim != null && anim.picture() == d.picture()) stopAnim();
+        d.picture().close();
     }
 
     /** The cached frames if they're decoded and still fresh. Otherwise starts decoding and returns null. */
@@ -236,34 +261,68 @@ public final class CustomBagAdapter {
         }
         synchronized (CACHE) {
             Decoded d = CACHE.get(key);
-            if (d != null && d.mtime().equals(mtime)) return d;
+            if (d != null && d.mtime().equals(mtime) && d.maxPx() == maxPx()) return d;
         }
         warm(key, file);
         return null;
     }
 
-    /** Decodes on a background thread, one at a time per bag. */
     private static void warm(String key, Path file) {
+        warm(key, file, null);
+    }
+
+    /**
+     * Decodes on a background thread, one at a time per bag. {@code done} (may be null) gets null once the picture is
+     * ready, or an error message for the player, on the client thread. A file that failed isn't retried until it changes.
+     */
+    private static void warm(String key, Path file, Consumer<String> done) {
         synchronized (DECODING) {
-            if (!DECODING.add(key)) return;
+            if (!DECODING.add(key)) {
+                if (done != null) done.accept(null);
+                return;
+            }
         }
         Thread t = new Thread(() -> {
+            String error = null;
             try {
                 FileTime mtime = Files.getLastModifiedTime(file);
+                synchronized (FAILED) {
+                    if (done == null && mtime.equals(FAILED.get(key))) return; // known bad file: don't retry every pop
+                }
+                int px = maxPx();
                 synchronized (CACHE) {
                     Decoded d = CACHE.get(key);
-                    if (d != null && d.mtime().equals(mtime)) return;
+                    if (d != null && d.mtime().equals(mtime) && d.maxPx() == px) return;
                 }
-                List<ImageFrames.Frame> frames = ImageFrames.decode(file);
-                if (frames.isEmpty()) return;
-                Decoded fresh = new Decoded(mtime, frames), old;
+                AnimatedPicture picture;
+                try {
+                    picture = AnimatedPicture.load(file, px);
+                } catch (IOException | RuntimeException e) {
+                    synchronized (FAILED) {
+                        FAILED.put(key, mtime);
+                    }
+                    throw e;
+                }
+                synchronized (FAILED) {
+                    FAILED.remove(key);
+                }
+                Decoded fresh = new Decoded(mtime, px, picture), old;
                 synchronized (CACHE) {
                     old = CACHE.put(key, fresh);
                 }
                 if (old != null) Minecraft.getInstance().execute(() -> close(old));
             } catch (IOException | RuntimeException e) {
-                Telemetric.LOGGER.warn("Custom bag picture {} not decoded: {}", key, e.toString());
+                Telemetric.LOGGER.warn("Custom bag picture {} not decoded", key, e);
+                boolean mp4 = file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mp4");
+                error = !mp4 ? "Picture could not be decoded"
+                        : e instanceof IOException && e.getMessage() != null && e.getMessage().startsWith("MP4")
+                        ? e.getMessage() // names the file's H.264 profile
+                        : "MP4 could not be decoded - re-encode as H.264 Baseline profile (see tooltip)";
             } finally {
+                if (done != null) {
+                    String msg = error;
+                    Minecraft.getInstance().execute(() -> done.accept(msg));
+                }
                 synchronized (DECODING) {
                     DECODING.remove(key);
                 }
@@ -279,6 +338,8 @@ public final class CustomBagAdapter {
         popDepth = 1f;
         popSpeed = 1f;
         popTickAcc = 0f;
+        PopPicture.end();
+        stopAnim();
         Settings s = settings;
         if (s == null || !ServerGate.onTelos() && !previewing) return;
         Identifier model = stack.get(DataComponents.ITEM_MODEL);
@@ -289,135 +350,29 @@ public final class CustomBagAdapter {
         Decoded d = frames(bag.key(), file);
         if (d == null) return; // still decoding, so the default totem shows this time
         try {
-            Shiny mode = s.shiny();
-            float shiny = mode == Shiny.ALL_BAGS || mode == Shiny.SHINY_BAG && bag.key().equals(SHINY_KEY)
-                    ? s.shinyStrength() : 0f;
-            NativeImage first = d.frames().getFirst().image();
-            if (!upload(shiny > 0 ? ShinyEffect.apply(first, 0, shiny) : first)) return;
-            boolean flat = transparentShare(first) >= TRANSPARENT_SHARE;
-            // items/bags/<bag>(_flat) = banner + picture model; _flat uses the extruded picture (no edge-strip sides)
-            String custom = s.showBanner() ? "bags/" + bag.model() + (flat ? "_flat" : "")
-                    : flat ? IMAGE_ONLY_LAYERED_MODEL : IMAGE_ONLY_MODEL;
+            Style st = s.style().apply(bag.key());
+            float shiny = st.shiny();
+            AnimatedPicture pic = d.picture();
+            PopPicture.show(shiny > 0 ? ShinyEffect.apply(pic.first(), 0, shiny) : pic.first());
+            PopPicture.begin(pic.transparentShare >= TRANSPARENT_SHARE);
+            String custom = st.showBanner() ? "bags/" + bag.model() : NO_BANNER_MODEL;
             stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath(Telemetric.MOD_ID, custom));
-            popScale = s.scale();
-            popDepth = Math.max(0.02f, s.thickness());
-            popSpeed = Math.clamp(s.animSpeed(), 0.05f, 1f);
-            int total = 0;
-            for (ImageFrames.Frame f : d.frames()) total += f.delayMs();
-            anim = d.frames().size() > 1 || shiny > 0
-                    ? new Anim(d.frames(), System.currentTimeMillis(), total, shiny, (long) (ANIM_MS / popSpeed)) : null;
-            if (anim == null) ShinyEffect.release();
+            popScale = st.scale();
+            popDepth = Math.max(0.02f, st.thickness());
+            popSpeed = Math.clamp(st.animSpeed(), 0.05f, 1f);
+            if (pic.animated() || shiny > 0) {
+                long now = System.currentTimeMillis(), duration = (long) (ANIM_MS / popSpeed), hold = 0;
+                boolean full = st.fullClip() && pic.animated();
+                if (full) {
+                    hold = now + pic.totalMs;
+                    // after the hold the pop needs HOLD_TICKS more (slowed) ticks to fly out
+                    duration = Math.max(duration, pic.totalMs + (long) (HOLD_TICKS * 50 / popSpeed) + 250);
+                }
+                anim = new Anim(pic, pic.animated() ? pic.play(!full) : null, now, shiny, duration, hold);
+                lastFrame = 0;
+            }
         } catch (RuntimeException e) {
             Telemetric.LOGGER.warn("Custom bag picture not shown: {}", e.toString());
-        }
-    }
-
-    /** Share of pixels with alpha below 50 %. */
-    private static float transparentShare(NativeImage image) {
-        int[] px = image.getPixels(); // ARGB
-        if (px.length == 0) return 0f;
-        int n = 0;
-        for (int p : px) if (p >>> 24 < 128) n++;
-        return n / (float) px.length;
-    }
-
-    /** Writes {@code image} over the screen sprite (every mip level) in each atlas that holds it. */
-    private static boolean upload(NativeImage image) {
-        List<TextureAtlasSprite> sprites = new ArrayList<>();
-        List<TextureAtlas> atlases = new ArrayList<>();
-        Minecraft.getInstance().getAtlasManager().forEach((id, atlas) -> {
-            TextureAtlasSprite s = atlas.getSprite(SCREEN_SPRITE);
-            if (s.contents().name().equals(SCREEN_SPRITE)) {
-                sprites.add(s);
-                atlases.add(atlas);
-            }
-        });
-        if (sprites.isEmpty()) {
-            Telemetric.LOGGER.warn("Custom bag sprite {} is in no atlas", SCREEN_SPRITE);
-            return false;
-        }
-        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        for (int i = 0; i < sprites.size(); i++) {
-            TextureAtlasSprite s = sprites.get(i);
-            GpuTexture tex = atlases.get(i).getTexture();
-            // getX/getY are the padded slot's corner and the picture starts `pad` pixels in. Writing the picture at
-            // getX/getY shifts it one pixel up-left and leaves the placeholder's last row and column showing (a black
-            // border), so build the padded slot (border = clamped edge pixels) and write that.
-            int w = s.contents().width(), h = s.contents().height();
-            // vanilla has no padding getter: the UVs point at the picture itself, getX at the padded slot
-            int pad = Math.max(0, Math.round(s.getU0() * tex.getWidth(0)) - s.getX());
-            try (NativeImage inner = new NativeImage(w, h, false);
-                 NativeImage padded = new NativeImage(w + 2 * pad, h + 2 * pad, false)) {
-                resample(image, inner);
-                for (int y = 0; y < h + 2 * pad; y++) {
-                    int sy = Math.clamp(y - pad, 0, h - 1);
-                    for (int x = 0; x < w + 2 * pad; x++) {
-                        padded.setPixel(x, y, inner.getPixel(Math.clamp(x - pad, 0, w - 1), sy));
-                    }
-                }
-                for (int mip = 0; mip < tex.getMipLevels(); mip++) {
-                    int mw = (w + 2 * pad) >> mip, mh = (h + 2 * pad) >> mip;
-                    if (mw <= 0 || mh <= 0) break;
-                    int tx = s.getX() >> mip, ty = s.getY() >> mip;
-                    if (mip == 0) {
-                        encoder.writeToTexture(tex, padded, 0, 0, tx, ty, mw, mh, 0, 0);
-                        continue;
-                    }
-                    try (NativeImage scaled = new NativeImage(mw, mh, false)) {
-                        resample(padded, scaled);
-                        encoder.writeToTexture(tex, scaled, mip, 0, tx, ty, mw, mh, 0, 0);
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    /** Alpha-weighted box-filter resize that fills every target pixel. Vanilla's leaves a dark last row and column. */
-    private static void resample(NativeImage src, NativeImage dst) {
-        int sw = src.getWidth(), sh = src.getHeight(), dw = dst.getWidth(), dh = dst.getHeight();
-        int[] px = src.getPixels(); // ARGB
-        int[] res = new int[dw * dh];
-        for (int y = 0; y < dh; y++) {
-            int y0 = y * sh / dh, y1 = Math.max(y0 + 1, (y + 1) * sh / dh);
-            for (int x = 0; x < dw; x++) {
-                int x0 = x * sw / dw, x1 = Math.max(x0 + 1, (x + 1) * sw / dw);
-                long a = 0, r = 0, g = 0, b = 0;
-                int n = 0;
-                for (int sy = y0; sy < y1; sy++) {
-                    for (int sx = x0; sx < x1; sx++) {
-                        int p = px[sy * sw + sx];
-                        int pa = p >>> 24;
-                        a += pa;
-                        r += (long) ((p >> 16) & 0xFF) * pa;
-                        g += (long) ((p >> 8) & 0xFF) * pa;
-                        b += (long) (p & 0xFF) * pa;
-                        n++;
-                    }
-                }
-                int out = 0;
-                if (a > 0) out = (int) (a / n) << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
-                res[y * dw + x] = out;
-            }
-        }
-        // Colour bleed: transparent texels take their opaque neighbours' colour (alpha stays 0), so filtering at the
-        // picture's edges and on the edge-strip side faces never blends toward black.
-        for (int y = 0; y < dh; y++) {
-            for (int x = 0; x < dw; x++) {
-                int p = res[y * dw + x];
-                if (p >>> 24 == 0) {
-                    int r = 0, g = 0, b = 0, n = 0;
-                    for (int k = 0; k < 4; k++) {
-                        int nx = x + (k == 0 ? -1 : k == 1 ? 1 : 0), ny = y + (k == 2 ? -1 : k == 3 ? 1 : 0);
-                        if (nx < 0 || ny < 0 || nx >= dw || ny >= dh) continue;
-                        int q = res[ny * dw + nx];
-                        if (q >>> 24 == 0) continue;
-                        r += q >> 16 & 0xFF; g += q >> 8 & 0xFF; b += q & 0xFF; n++;
-                    }
-                    if (n > 0) p = (r / n) << 16 | (g / n) << 8 | (b / n);
-                }
-                dst.setPixel(x, y, p);
-            }
         }
     }
 
@@ -437,16 +392,23 @@ public final class CustomBagAdapter {
         return popDepth;
     }
 
+    /** {@code ScreenEffectRendererMixin}: draws the custom picture with the pop's pose (nothing for ordinary pops). */
+    public static void submitPicture(PoseStack pose, SubmitNodeCollector collector) {
+        PopPicture.submit(pose, collector);
+    }
+
     /**
-     * {@code ScreenEffectRendererMixin} (pop tick): true = let vanilla count this tick down. At Animation Speed below
-     * 100 % only every 1/speed-th tick counts, so the pop stays on screen longer.
+     * {@code ScreenEffectRendererMixin} (pop tick, {@code ticks} = vanilla's countdown): true = let vanilla count this
+     * tick down. At Animation Speed below 100 % only every 1/speed-th tick counts, so the pop stays on screen longer;
+     * Play Full Clip stops the countdown at {@link #HOLD_TICKS} until the clip has played.
      */
-    public static boolean popTickAdvances(boolean active) {
-        if (!active) {
+    public static boolean popTickAdvances(int ticks) {
+        if (ticks <= 0) {
             popSpeed = 1f;
             popTickAcc = 0f;
             return true;
         }
+        if (holding(ticks)) return false;
         float sp = popSpeed;
         if (sp >= 1f) return true;
         float acc = popTickAcc + sp;
@@ -458,43 +420,63 @@ public final class CustomBagAdapter {
         return true;
     }
 
-    /** {@code ScreenEffectRendererMixin}: the partial tick for the pop, slowed by Animation Speed. */
-    public static float popPartialTick(float partialTick) {
+    /** {@code ScreenEffectRendererMixin}: the partial tick for the pop, slowed by Animation Speed, 0 while held. */
+    public static float popPartialTick(float partialTick, int ticks) {
+        if (holding(ticks)) return 0f;
         float sp = popSpeed;
         return sp >= 1f ? partialTick : popTickAcc + partialTick * sp;
     }
 
-    /** Swaps GIF frames while the pop shows, reopens the screen that a preview closed, resumes stopped sounds. */
+    private static boolean holding(int ticks) {
+        Anim a = anim;
+        return a != null && ticks <= HOLD_TICKS && a.holdUntil() > System.currentTimeMillis();
+    }
+
+    private static void stopAnim() {
+        Anim a = anim;
+        anim = null;
+        if (a != null && a.playback() != null) a.playback().close();
+        ShinyEffect.release();
+        lastFrame = -1;
+    }
+
+    private static final long SHINY_FRAME_MS = 16;
+    /** Frame of the running animation last put on the texture (-1 = none) and when the shiny was last redrawn. */
+    private static long lastFrame = -1, lastShinyMs;
+
+    /** {@code GameRendererMixin}, once per rendered frame: puts the current GIF / APNG frame (and shiny) on screen. */
+    public static void onFrame() {
+        Anim a = anim;
+        if (a == null) return;
+        long now = System.currentTimeMillis(), elapsed = now - a.start();
+        if (elapsed > a.durationMs()) {
+            stopAnim();
+            return;
+        }
+        try {
+            NativeImage frame = a.playback() != null ? a.playback().image(elapsed) : a.picture().first();
+            long index = a.playback() != null ? a.playback().shown() : 0;
+            boolean changed = index != lastFrame;
+            // shiny changes every frame, so it's redrawn at most every SHINY_FRAME_MS (high-FPS cost)
+            if (a.shiny() > 0) {
+                if (changed || now - lastShinyMs >= SHINY_FRAME_MS) {
+                    PopPicture.show(ShinyEffect.apply(frame, elapsed, a.shiny()));
+                    lastShinyMs = now;
+                }
+            } else if (changed) {
+                PopPicture.show(frame);
+            }
+            lastFrame = index;
+        } catch (RuntimeException e) {
+            Telemetric.LOGGER.warn("Custom bag animation stopped: {}", e.toString());
+            stopAnim();
+        }
+    }
+
+    /** Reopens the screen that a preview closed, resumes stopped sounds (frames are swapped in {@link #onFrame}). */
     private static void tick() {
         tickWorldChange();
         tickPendingTotem();
-        Anim a = anim;
-        if (a != null) {
-            long elapsed = System.currentTimeMillis() - a.start();
-            if (elapsed > a.durationMs()) {
-                anim = null;
-                ShinyEffect.release();
-            } else {
-                NativeImage frame = a.frames().getFirst().image();
-                if (a.frames().size() > 1 && a.total() > 0) {
-                    long t = elapsed % a.total(), acc = 0;
-                    frame = a.frames().getLast().image();
-                    for (ImageFrames.Frame f : a.frames()) {
-                        acc += f.delayMs();
-                        if (t < acc) {
-                            frame = f.image();
-                            break;
-                        }
-                    }
-                }
-                try {
-                    upload(a.shiny() > 0 ? ShinyEffect.apply(frame, elapsed, a.shiny()) : frame);
-                } catch (RuntimeException e) {
-                    anim = null;
-                    ShinyEffect.release();
-                }
-            }
-        }
         if (reopen != null && --reopenIn <= 0) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen == null) mc.setScreen(reopen);
@@ -510,8 +492,9 @@ public final class CustomBagAdapter {
         Bag bag = TelosData.BAGS.get().bySound().get(soundId.toString().substring(DROP_SOUND.length()));
         Path file = bag == null ? null : file(bag.key(), SOUND_EXT);
         if (file == null) return false;
-        SoundFiles.play(file, s.volume(), s.maxSoundSeconds());
-        playing = new Playing(file, System.currentTimeMillis(), s.volume(), s.maxSoundSeconds());
+        Style st = s.style().apply(bag.key());
+        SoundFiles.play(file, st.volume(), st.maxSoundSeconds());
+        playing = new Playing(file, System.currentTimeMillis(), st.volume(), st.maxSoundSeconds());
         customDropSeen();
         return true;
     }
@@ -579,7 +562,7 @@ public final class CustomBagAdapter {
         SoundFiles.play(p.file(), p.volume(), p.maxSeconds(), elapsed);
     }
 
-    /** Plays the bag's drop pop and sound right now (closes the open screen for 2 s). */
+    /** Plays the bag's drop pop and sound right now (closes the open screen while the pop shows, at least 2 s). */
     public static void preview(Bag bag) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
@@ -591,6 +574,8 @@ public final class CustomBagAdapter {
         previewing = true;
         try {
             mc.gameRenderer.displayItemActivation(stack);
+            Anim a = anim;
+            if (a != null) reopenIn = (int) Math.max(PREVIEW_REOPEN_TICKS, a.durationMs() / 50);
             Identifier sound = Identifier.parse(DROP_SOUND + bag.sound());
             if (!replaceDropSound(sound)) SoundAdapter.play(sound.toString(), 1f, 1f);
         } finally {

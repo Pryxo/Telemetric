@@ -18,10 +18,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
 
-    /** One call per rendered frame, for the Performance HUD's FPS counter. */
+    /** One call per rendered frame: the Performance HUD's FPS counter, Custom Bags animation frames. */
     @Inject(method = "render", at = @At("HEAD"))
     private void telemetric$frame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
         ServerInfoAdapter.onFrame();
+        CustomBagAdapter.onFrame();
     }
 
     @Inject(method = "displayItemActivation", at = @At("HEAD"))

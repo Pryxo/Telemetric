@@ -48,6 +48,8 @@ public final class PartyClient {
 
     /** Longest strings the server accepts, in UTF-8 bytes. */
     private static final int MAX_NAME = 16, MAX_REGION = 16, MAX_REALM = 32, MAX_AREA = 48, MAX_FONT = 32;
+    /** Status level: 8 bits in the level byte + 5 high bits in the flags byte. */
+    private static final int MAX_LEVEL = 0x1FFF;
     private static final long REPLY_TIMEOUT_MS = 10_000;
 
     /** @param uuid lower-case dashed UUID */
@@ -204,10 +206,13 @@ public final class PartyClient {
                                   int classIndex, String region, String realm, String area, int modeGlyph,
                                   String modeFont) {
         if (!available()) return;
+        // Level is 13 bits: low byte in the level byte, high 5 bits in flag bits 3-7 (the server only relays them).
+        int lvl = Math.clamp(level, 0, MAX_LEVEL);
+        int flags = (hasPos ? 1 : 0) | (inDungeon ? 2 : 0) | (atBoss && !inDungeon ? 4 : 0) | ((lvl >> 8) << 3);
         ByteBuffer b = ByteBuffer.allocate(1 + 17 + 3 + MAX_REGION + MAX_REALM + MAX_AREA + 5 + MAX_FONT);
         b.put(STATUS).putShort((short) clampU16(hp)).putShort((short) clampU16(maxHp))
                 .putInt(hasPos ? x : 0).putShort((short) Math.clamp(hasPos ? y : 0, Short.MIN_VALUE, Short.MAX_VALUE))
-                .putInt(hasPos ? z : 0).put((byte) ((hasPos ? 1 : 0) | (inDungeon ? 2 : 0) | (atBoss && !inDungeon ? 4 : 0))).put((byte) Math.clamp(level, 0, 255))
+                .putInt(hasPos ? z : 0).put((byte) flags).put((byte) (lvl & 0xFF))
                 .put((byte) Math.clamp(classIndex, 0, 6));
         str(str(str(b, region, MAX_REGION), realm, MAX_REALM), area, MAX_AREA);
         str(b.putInt(modeGlyph), modeGlyph == 0 ? "" : modeFont, MAX_FONT);
@@ -394,7 +399,7 @@ public final class PartyClient {
             int x = b.getInt(), y = b.getShort(), z = b.getInt();
             int flags = b.get() & 0xFF;
             boolean hasPos = (flags & 1) != 0, inDungeon = (flags & 2) != 0, atBoss = !inDungeon && (flags & 4) != 0;
-            int level = b.get() & 0xFF, cls = b.get() & 0xFF;
+            int level = (b.get() & 0xFF) | ((flags >> 3) << 8), cls = b.get() & 0xFF;
             String region = str(b), realm = str(b), area = str(b);
             int glyph = b.getInt();
             String font = str(b);

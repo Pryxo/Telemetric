@@ -40,7 +40,9 @@ import java.util.regex.Pattern;
  *   <li>Bonus chest ({@code Bonus chest has been unlocked}): one more roll of the last killed boss, so +1.</li>
  *   <li>Drop: your glowing loot after a bag opens ({@link DropAdapter}), or the server's
  *       {@code [realm-3] ͱ <you> got <item>[telos:<model>] from <place>} line (the model id picks
- *       the drop, {@code -shiny} included). That drop's pity goes back to 0 and {@link Listener#onDrop} fires once.</li>
+ *       the drop, {@code -shiny} included). That drop's pity goes back to 0 and {@link Listener#onDrop} fires once
+ *       ({@link DropDedup}: a glow sighting waits a few seconds and the item's chat line replaces it, so a shiny whose
+ *       dropped entity has the normal model doesn't reset the normal pity too).</li>
  *   <li>Mob kill: a dungeon mob with drops of its own (Boss.json {@code mob}, e.g. Dyerftum Overlord → Wild
  *       Wisps in Illarius' Hideout). If its nameplate (a text display in the Telos plate font) vanishes within
  *       {@value #MOB_KILL_RANGE} blocks of you while the chunk is still loaded, it was killed near you and its drops get
@@ -102,8 +104,7 @@ public final class LootTracker {
                     "(?:\\[[^\\]\\n]*]\\s*)?[^A-Za-z0-9\\n]*(?<player>[A-Za-z0-9_]{3,16}) got (?<item>[^\\n]+)")
             .anyRuns().allowInteractive().build();
 
-    /** If the same drop is seen twice (glow scan and chat line) within this time, it counts once. */
-    private static final long SAME_DROP_MS = 60_000, BONUS_AFTER_KILL_MS = 30 * 60_000;
+    private static final long BONUS_AFTER_KILL_MS = 30 * 60_000;
 
     /** A mob nameplate that vanishes within this many blocks (horizontal) of you counts as a kill. */
     static final int MOB_KILL_RANGE = 16;
@@ -138,7 +139,8 @@ public final class LootTracker {
     private static final LootTracker INSTANCE = new LootTracker();
 
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
-    private final Map<String, Long> recentDrops = new HashMap<>();
+    /** Glow scan + chat line → one count per dropped item (the chat line decides normal vs shiny). */
+    private final DropDedup dedup = new DropDedup();
     /** The store and loot table whose old drop keys {@link #store()} last moved over. */
     private TrackingStore renamedStore;
     private LootTable renamedTable;
@@ -196,9 +198,9 @@ public final class LootTracker {
             }
 
             @Override
-            public void itemGlowing(String model) {
-                Drop d = TelosData.LOOT.get().byModel(model);
-                if (d != null) dropped(d);
+            public void itemGlowing(String model, boolean shiny) {
+                Drop d = dropFromModel(TelosData.LOOT.get(), model, shiny);
+                if (d != null) dedup.glow(d, System.currentTimeMillis());
             }
         });
     }
@@ -228,6 +230,7 @@ public final class LootTracker {
 
     /** Client tick (on Telos): every few ticks it follows the nameplates of this dungeon's named mobs. */
     public void tick() {
+        flushGlowDrops();
         markHits();
         if (++mobTicks % MOB_SCAN_TICKS != 0) return;
         PityScopes.get().tick(TrackingStore.of(PlayerAdapter.accountId()));
@@ -530,24 +533,43 @@ public final class LootTracker {
     }
 
 
-    /** The drop a {@link #DROP_LINE} match is about, if it's yours and in the loot table. Otherwise null. */
+    /**
+     * The drop a {@link #DROP_LINE} match is about, if it's yours and in the loot table. Otherwise null. A shiny line
+     * (model tag ending in {@code -shiny}, or the word "shiny") only ever gives a shiny drop: if Boss.json has no shiny
+     * for that item it's null, never the normal drop (that would reset and announce the normal pity).
+     */
     public Drop ownDrop(MatchResult m) {
         String me = PlayerAdapter.name();
         if (me == null || !me.equals(m.group(1))) return null;
-        String item = m.group(2);
-        LootTable table = TelosData.LOOT.get();
+        return dropFromLine(TelosData.LOOT.get(), m.group(2));
+    }
+
+    /** {@link #ownDrop} without the player check: the drop the item part of a drop line names, or null. */
+    static Drop dropFromLine(LootTable table, String item) {
         Matcher tag = MODEL_TAG.matcher(item);
-        if (tag.find()) {
-            Drop byModel = table.byModel(tag.group(1));
-            if (byModel != null) return byModel;
+        String model = tag.find() ? tag.group(1) : null;
+        boolean shiny = model != null ? isShinyModel(model) : item.toLowerCase(Locale.ROOT).contains("shiny");
+        Drop d = model != null ? table.byModel(model) : null;
+        if (d == null) {
+            d = table.startingWith(item);
+            if (d != null && shiny) d = table.shinyOf(d);
         }
-        Drop d = table.startingWith(item);
-        if (d == null) return null;
-        if (item.toLowerCase(Locale.ROOT).contains("shiny")) {
-            Drop shiny = table.shinyOf(d);
-            if (shiny != null) d = shiny;
-        }
-        return d;
+        return d == null || d.shiny() != shiny ? null : d;
+    }
+
+    /**
+     * The drop a glowing dropped item is, or null. {@code shinyStack} = the stack itself is marked shiny (a shiny can
+     * carry the normal item model); then only the shiny variant counts, never the normal drop.
+     */
+    static Drop dropFromModel(LootTable table, String model, boolean shinyStack) {
+        boolean shiny = shinyStack || isShinyModel(model);
+        Drop d = table.byModel(model);
+        if (d != null && shiny && !d.shiny()) d = table.shinyOf(d);
+        return d == null || d.shiny() != shiny ? null : d;
+    }
+
+    private static boolean isShinyModel(String model) {
+        return model.endsWith("-shiny");
     }
 
     /**
@@ -566,13 +588,18 @@ public final class LootTracker {
 
     private void onDropLine(MatchResult m) {
         Drop d = ownDrop(m);
-        if (d != null) dropped(d);
+        if (d == null) return;
+        Drop counted = dedup.chat(d, System.currentTimeMillis());
+        if (counted != null) dropped(counted);
     }
 
+    /** Glow sightings that waited {@link DropDedup#GLOW_WAIT_MS} without a chat line for their item count now. */
+    private void flushGlowDrops() {
+        for (Drop d : dedup.due(System.currentTimeMillis())) dropped(d);
+    }
+
+    /** Resets {@code drop}'s pity and tells the listeners. Only called once per drop ({@link DropDedup}). */
     private void dropped(Drop drop) {
-        long now = System.currentTimeMillis();
-        recentDrops.values().removeIf(t -> now - t > SAME_DROP_MS);
-        if (recentDrops.putIfAbsent(drop.key(), now) != null) return; // seen by both the glow scan and the chat line, so count it once
         if (!counts(drop)) return;
         int at = store().resetPity(drop.key());
         String place = DungeonAdapter.isInDungeon() ? DungeonAdapter.dungeonName() : null;

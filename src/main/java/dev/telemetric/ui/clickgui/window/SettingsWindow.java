@@ -129,6 +129,8 @@ public final class SettingsWindow extends UIComponent {
 
     // layout of the last frame (input uses it)
     private int sideW, listX, listY, listW, listH;
+    /** Sidebar scroll (px) and its limit, for modules with more tabs than fit. */
+    private int sideScroll, sideMaxScroll;
     private int previewX, previewY, previewW, previewH;
 
     private final class Section {
@@ -653,7 +655,11 @@ public final class SettingsWindow extends UIComponent {
         r.roundedRect(x, bodyY, sideW, bodyH, radius, bg, Render2D.CORNER_BL);
         r.rect(x + sideW - 1, bodyY, 1, bodyH, ColorUtil.fade(p.border(), 0.6));
         r.pushClip(x, bodyY, sideW, bodyH);
-        int ry = bodyY + 4;
+        int shown = 0;
+        for (Section s : sections) if (s.visible()) shown++;
+        sideMaxScroll = Math.max(0, shown * SIDE_ROW + 8 - bodyH);
+        sideScroll = Math.clamp(sideScroll, 0, sideMaxScroll);
+        int ry = bodyY + 4 - sideScroll;
         for (Section s : sections) {
             if (!s.visible()) {
                 s.rowY = Integer.MIN_VALUE;
@@ -908,6 +914,10 @@ public final class SettingsWindow extends UIComponent {
         if (module == null || closing || !isOver(mx, my)) return false;
         if (overPreview(mx, my)) {
             preview.mouseScrolled(mx, my, amount);
+            return true;
+        }
+        if (sideW > 0 && mx < x + sideW && my >= y + TITLE_H) {
+            sideScroll = (int) Math.clamp(sideScroll - Math.round(amount * SIDE_ROW), 0, sideMaxScroll);
             return true;
         }
         Section s = selected;
