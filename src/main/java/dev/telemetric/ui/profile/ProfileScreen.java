@@ -7,6 +7,7 @@ import dev.telemetric.data.TelosData;
 import dev.telemetric.game.GameItem;
 import dev.telemetric.game.ProfileAvatarAdapter;
 import dev.telemetric.game.ServerGate;
+import dev.telemetric.game.TelosCharacter;
 import dev.telemetric.input.InputUtil;
 import dev.telemetric.profile.ProfileData;
 import dev.telemetric.profile.ProfileData.CharacterDetail;
@@ -639,7 +640,7 @@ public final class ProfileScreen extends Screen {
         CharacterSummary active = activeCharacter();
         y = detailRow(p, x, y, w, null, "Last Seen", pl.lastPlayed() > 0 ? ago(pl.lastPlayed()) : "—", p.text());
         if (active != null) {
-            y = detailRow(p, x, y, w, classIcon(active.type(), false), "Playing",
+            y = detailRow(p, x, y, w, classIcon(active.type(), ProfileData.level(active.fame())), "Playing",
                     ProfileData.pretty(active.type()) + " · Lv " + ProfileData.level(active.fame()), p.text());
         }
         y = detailRow(p, x, y, w, "material/misc/mega_seasonpass", "Season Pass",
@@ -666,7 +667,7 @@ public final class ProfileScreen extends Screen {
             int valueW = r.textWidth("000.0M");
             int barX = lx + labelW + 6, barW = x + w - valueW - 6 - barX;
             for (ClassInfo c : byFame) {
-                packIcon(classIcon(c.type(), c.transcendence() >= 10), x, y, 12);
+                packIcon(classIcon(c.type(), ProfileData.level(c.maxFame())), x, y, 12);
                 r.text(ProfileData.pretty(c.type()), lx, y + 2, p.textMuted());
                 r.roundedRect(barX, y + 4, barW, 4, 2, p.control());
                 int fw = (int) Math.round(barW * (c.totalFame() / (double) top));
@@ -700,13 +701,13 @@ public final class ProfileScreen extends Screen {
      * the model is missing and would draw as the purple/black cube); returns whether it was drawn.
      */
     private boolean packIcon(String model, int x, int y, int size) {
-        if (model == null || !ServerGate.onTelos()) return false;
-        if (model.startsWith(TEX + CLASS_SYMBOL)) {
-            // the class symbols only fill the left/middle of their 64 px glyph canvas (x 0–35, y 20–49): draw that
-            // square so the symbol fills the icon
-            r.texture("telos:textures/" + model.substring(TEX.length()) + ".png", x, y, size, size, 0, 16, 36, 36, 64, 64, 0xFFFFFFFF);
+        if (model == null) return false;
+        if (model.startsWith(BUNDLED)) {
+            // a texture bundled in our jar (class weapons), drawn whole on any server
+            r.texture(model, x, y, size, size, size, size);
             return true;
         }
+        if (!ServerGate.onTelos()) return false;
         if (model.startsWith(TEX)) {
             // a plain pack texture (telos:textures/<path>.png), drawn whole
             r.texture("telos:textures/" + model.substring(TEX.length()) + ".png", x, y, size, size, size, size);
@@ -718,6 +719,8 @@ public final class ProfileScreen extends Screen {
 
     /** {@link #packIcon} prefix for a pack texture instead of an item model. */
     private static final String TEX = "tex:";
+    /** {@link #packIcon} prefix of a full texture id bundled in the mod jar. */
+    private static final String BUNDLED = "telemetric:textures/";
 
     /**
      * The mastery banner of the pack ({@code icon/mastery/0…6}) for {@code transcended} of {@code total} classes; the
@@ -751,15 +754,12 @@ public final class ProfileScreen extends Screen {
             "light_red", "light_yellow", "orange", "pink", "purple", "red", "yellow");
 
     /**
-     * The class symbol of the pack's tooltip glyphs ({@code glyph/tooltip/symbol/huntress0}). {@code mastered} is kept
-     * for callers; the pack has one symbol per class.
+     * The class's tiered weapon for a level ({@code material/weapon/sword/t3}, one tier per 30 levels, see
+     * {@link TelosCharacter#weaponTexture}); class rows pass their best character's level. Null for an unknown class.
      */
-    private static String classIcon(String type, boolean mastered) {
-        if (type == null || type.isEmpty()) return null;
-        return TEX + CLASS_SYMBOL + type.toLowerCase(Locale.ROOT) + "0";
+    private static String classIcon(String type, int level) {
+        return TelosCharacter.weaponTexture(type, level);
     }
-
-    private static final String CLASS_SYMBOL = "glyph/tooltip/symbol/";
 
     private ClassInfo classOf(String type) {
         for (ClassInfo ci : profile.player().classes()) if (ci.type().equalsIgnoreCase(type)) return ci;
@@ -799,7 +799,7 @@ public final class ProfileScreen extends Screen {
             r.roundedRect(cx, cy, cw, ch, R_CELL, p.surface());
             if (max) r.outline(cx, cy, cw, ch, ColorUtil.fade(p.accent(), 0.5));
             int ix = cx + 6, iw = cw - 12, iy = cy + 6;
-            int nx = ix + (packIcon(classIcon(c.type(), max), ix, iy, 16) ? 20 : 0);
+            int nx = ix + (packIcon(classIcon(c.type(), ProfileData.level(c.maxFame())), ix, iy, 16) ? 20 : 0);
             r.text(ProfileData.pretty(c.type()), nx, iy + 4, p.text());
             String badge = "T" + c.transcendence();
             int bw = r.textWidth(badge) + 6;
@@ -985,7 +985,7 @@ public final class ProfileScreen extends Screen {
             r.roundedRect(x, y, w, rowH, R_CELL, ColorUtil.lerp(p.surface(), p.surfaceHover(), h));
             if (active) r.rect(x, y + 4, 2, rowH - 8, p.accent());
             int tx = x + 8;
-            if (packIcon(classIcon(c.type(), false), tx, y + (rowH - 20) / 2, 20)) tx += 24;
+            if (packIcon(classIcon(c.type(), ProfileData.level(c.fame())), tx, y + (rowH - 20) / 2, 20)) tx += 24;
             String title = ProfileData.pretty(c.type());
             r.text(title, tx, y + 6, p.text());
             int lx = tx + r.textWidth(title) + GAP;
@@ -1034,7 +1034,7 @@ public final class ProfileScreen extends Screen {
         int x = mainX, w = mainW, y = y0;
         CharacterSummary c = openChar;
         String title = ProfileData.pretty(c.type()) + "  Lv " + ProfileData.level(c.fame());
-        int titleX = x + (packIcon(classIcon(c.type(), false), x, y - 3, 12) ? 14 : 0);
+        int titleX = x + (packIcon(classIcon(c.type(), ProfileData.level(c.fame())), x, y - 3, 12) ? 14 : 0);
         r.text(title, titleX, y, p.text());
         String mode = ProfileData.mode(c.ruleset(), c.group());
         r.textRight(mode, x + w, y, modeColor(mode, p));

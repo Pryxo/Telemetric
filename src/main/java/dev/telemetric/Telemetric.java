@@ -145,6 +145,7 @@ public final class Telemetric implements ClientModInitializer {
         guardedTick("Dungeon tracker", DungeonTracker.get()::tick);
         guardedTick("Realm boss tracker", RealmBossTracker.get()::tick);
         guardedTick("Loot tracker", LootTracker.get()::tick);
+        guardedTick("Quest tracker", dev.telemetric.tracking.QuestTracker.get()::tick);
         guardedTick("Wiki stats scan", WikiStatsScan.get()::tick);
         guardedTick("Head status cache", dev.telemetric.api.HeadStatusCache::tick); // loaded players, every 10 s, cached 15 min
         guardedTick("Cooldown tracker", CooldownTracker.get()::tick);

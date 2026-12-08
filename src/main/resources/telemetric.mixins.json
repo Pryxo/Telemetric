@@ -16,6 +16,8 @@
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
 		"ClientPacketListenerMixin",
+		"ClientAdvancementsAccessor",
+		"ClientAdvancementsMixin",
 		"ConnectScreenMixin",
 		"ContainerSlotMixin",
 		"DisplayRendererMixin",

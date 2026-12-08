@@ -25,7 +25,9 @@ import java.util.List;
  * The HUD editor. It shows every enabled HUD element (with placeholder data where the real data is
  * missing) and lets you:
  * <ul>
- *   <li>left-drag an element to move it (it snaps to screen edges, the centre and other elements; Shift for free),</li>
+ *   <li>left-drag an element to move it (it snaps to screen edges, the centre and other elements; Shift for free);
+ *   dropped flush against another element's edge, it docks to it: it then follows that element and their
+ *   backgrounds join into one panel (drag it away to undock),</li>
  *   <li>drag the corner handle, or scroll over an element, to resize it,</li>
  *   <li>right-click an element to reset its size, and use the arrow keys to nudge the selection (Shift for 10px),</li>
  *   <li>press Delete to switch the selected element off, and Esc to finish (back to the ClickGUI if it was opened from there).</li>
@@ -43,6 +45,9 @@ public class HudEditorScreen extends Screen {
 
     private List<HudModule> elements = new ArrayList<>();
     private HudModule selected;
+    /** Max gap (GUI units) between edges for a dropped element to dock. */
+    private static final int LINK_GAP = 1;
+
     private HudModule dragging;
     private boolean resizing;
     private double grabDx, grabDy;
@@ -147,7 +152,7 @@ public class HudEditorScreen extends Screen {
         r.pushAlpha(open.get());
         String hint = elements.isEmpty()
                 ? "No HUD elements enabled — turn some on in the HUD panel of the ClickGUI"
-                : "Drag: move · Corner / scroll: resize · Right-click: reset size · Arrows: nudge · M: align (left / mid / right) · N: mirror text · Del: hide · Shift: no snap · Esc: done";
+                : "Drag: move · Corner / scroll: resize · Right-click: reset size · Arrows: nudge · M: align (left / mid / right) · N: mirror text · Del: hide · Shift: no snap · Drop on an edge: link · Esc: done";
         String text = r.trim(hint, sw - 20);
         int w = r.textWidth(text) + 12, h = r.fontHeight() + 7;
         int x = (sw - w) / 2, y = elements.isEmpty() ? sh / 2 - h / 2 : sh - h - 40;
@@ -239,6 +244,7 @@ public class HudEditorScreen extends Screen {
         if (event.button() != 0) return false;
         dragging = hit;
         resizing = onHandle(hit, mx, my);
+        if (!resizing) unlink(hit, b); // moving a docked element pulls it loose; it re-docks on release
         resizeLeft = b[0];
         resizeTop = b[1];
         grabDx = mx - b[0];
@@ -249,6 +255,7 @@ public class HudEditorScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (dragging == null) return false;
+        if (!resizing && style().snapping.get() && !InputUtil.isShiftDown()) tryLink(dragging);
         dragging = null;
         resizing = false;
         guides.clear();
@@ -265,6 +272,40 @@ public class HudEditorScreen extends Screen {
         keepCorner(hit, b);
         selected = hit;
         return true;
+    }
+
+    /** Undocks an element, keeping it where it is drawn now. */
+    private void unlink(HudModule e, int[] b) {
+        if (e.linkTarget() == null) return;
+        e.clearLink();
+        e.setTopLeft(b[0], b[1], this.width, this.height, b[2], b[3]);
+    }
+
+    /** Docks a dropped element to another one whose edge it touches (below / above first, then the sides). */
+    private void tryLink(HudModule e) {
+        int[] b = HudRenderer.bounds(r, e, this.width, this.height, true);
+        HudModule best = null;
+        char side = 0;
+        int offset = 0;
+        for (HudModule o : elements) {
+            if (o == e || HudRenderer.isLinkedTo(o, e, 0)) continue; // no loops
+            int[] n = HudRenderer.bounds(r, o, this.width, this.height, true);
+            boolean xOverlap = b[0] < n[0] + n[2] && b[0] + b[2] > n[0];
+            boolean yOverlap = b[1] < n[1] + n[3] && b[1] + b[3] > n[1];
+            char s = 0;
+            if (xOverlap && Math.abs(b[1] - (n[1] + n[3])) <= LINK_GAP) s = HudModule.LINK_BELOW;
+            else if (xOverlap && Math.abs(b[1] + b[3] - n[1]) <= LINK_GAP) s = HudModule.LINK_ABOVE;
+            else if (yOverlap && Math.abs(b[0] - (n[0] + n[2])) <= LINK_GAP) s = HudModule.LINK_RIGHT;
+            else if (yOverlap && Math.abs(b[0] + b[2] - n[0]) <= LINK_GAP) s = HudModule.LINK_LEFT;
+            if (s == 0) continue;
+            boolean vertical = s == HudModule.LINK_BELOW || s == HudModule.LINK_ABOVE;
+            if (best != null && !vertical) continue; // stacking wins over side-by-side
+            best = o;
+            side = s;
+            offset = vertical ? b[0] - n[0] : b[1] - n[1];
+            if (vertical) break;
+        }
+        if (best != null) e.setLink(best.getName(), side, offset);
     }
 
     /** After a scale change, keeps the element's outer corner in place (the right edge for elements on the right side). */
@@ -284,6 +325,7 @@ public class HudEditorScreen extends Screen {
             if (dx != 0 || dy != 0) {
                 if (!r.isActive()) r.begin(null, false);
                 int[] b = HudRenderer.bounds(r, selected, this.width, this.height, true);
+                unlink(selected, b);
                 selected.setTopLeft(b[0] + dx, b[1] + dy, this.width, this.height, b[2], b[3]);
                 return true;
             }

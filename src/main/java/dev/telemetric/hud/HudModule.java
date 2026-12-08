@@ -14,6 +14,7 @@ import dev.telemetric.setting.impl.EnumSetting;
 import dev.telemetric.setting.impl.GroupSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
+import dev.telemetric.setting.impl.TextSetting;
 import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Render2D;
 import dev.telemetric.ui.theme.Theme;
@@ -43,7 +44,7 @@ import java.util.function.ToIntFunction;
 public abstract class HudModule extends Module {
 
     /** Gap kept between elements and the screen edge (GUI units). */
-    public static final int MARGIN = 2;
+    public static final int MARGIN = 0;
     public static final double MIN_SCALE = 0.5, MAX_SCALE = 3.0;
     /** Padding between the content and the background panel drawn by {@link #render}. */
     public static final int FRAME_PAD = 3;
@@ -57,6 +58,15 @@ public abstract class HudModule extends Module {
     private final NumberSetting posX;
     private final NumberSetting posY;
     public final NumberSetting scale;
+    /** Hidden: "Element|side|offset" when docked to another element (HUD editor), else empty. */
+    private final TextSetting link;
+
+    /** Link sides: this element sits Below / Above / Right of / Left of its target. */
+    public static final char LINK_BELOW = 'B', LINK_ABOVE = 'A', LINK_RIGHT = 'R', LINK_LEFT = 'L';
+
+    // set by HudRenderer for each draw: corners kept round, and which edges join a linked neighbour
+    private int frameCorners = Render2D.CORNERS_ALL;
+    private boolean joinedTop, joinedBottom;
 
     protected final GroupSetting hudSettings;
     private final ModeSetting align;
@@ -89,6 +99,8 @@ public abstract class HudModule extends Module {
         this.posX = add(new NumberSetting("X", "Horizontal position (0 = left, 1 = right)", defaultX, 0, 1, 0.0001)
                 .visibleWhen(() -> false));
         this.posY = add(new NumberSetting("Y", "Vertical position (0 = top, 1 = bottom)", defaultY, 0, 1, 0.0001)
+                .visibleWhen(() -> false));
+        this.link = add(new TextSetting("Link", "Element this one is docked to (HUD editor)", "", 200)
                 .visibleWhen(() -> false));
         this.scale = add(new NumberSetting("Scale", "Size of this element (also: HUD editor resize handle)",
                 Math.clamp(defaultScale, MIN_SCALE, MAX_SCALE), MIN_SCALE, MAX_SCALE, 0.05).withSuffix("x"));
@@ -284,10 +296,11 @@ public abstract class HudModule extends Module {
         // gradient colours run across the background (left to right) and down the accent bar
         HudModule o = styleOwner();
         ColorRamp bg = o.bgColor == null ? ColorRamp.solid(palette().panel()) : o.bgColor;
-        r.fillRamp(0, 0, w, h, 3, Render2D.CORNERS_ALL, bg, o.bgOpacity == null ? 0.7 : o.bgOpacity.get() / 100.0);
+        r.fillRamp(0, 0, w, h, 3, frameCorners, bg, o.bgOpacity == null ? 0.7 : o.bgOpacity.get() / 100.0);
         if (hasAccentBar() && (alignRight || !isCentered())) {
             ColorRamp accent = o.accentColor == null ? ColorRamp.solid(palette().accent()) : o.accentColor;
-            r.fillRampV(alignRight ? w - 1 : 0, 2, 1, h - 4, accent);
+            int top = joinedTop ? 0 : 2, bottom = joinedBottom ? h : h - 2;
+            r.fillRampV(alignRight ? w - 1 : 0, top, 1, bottom - top, accent);
         }
     }
 
@@ -515,7 +528,47 @@ public abstract class HudModule extends Module {
         return posX.get() > 0.66;
     }
 
+    // ---- linking (HUD editor docks elements together; they then move and draw as one panel) ----
+
+    /** Name of the element this one is docked to, or null. */
+    public String linkTarget() {
+        String[] p = link.get().split("\\|");
+        return p.length == 3 && !p[0].isEmpty() ? p[0] : null;
+    }
+
+    /** {@link #LINK_BELOW} etc., or 0 when not linked. */
+    public char linkSide() {
+        String[] p = link.get().split("\\|");
+        return p.length == 3 && p[1].length() == 1 ? p[1].charAt(0) : 0;
+    }
+
+    /** Offset along the shared edge, in GUI units (x for Below/Above, y for Right/Left). */
+    public int linkOffset() {
+        String[] p = link.get().split("\\|");
+        try {
+            return p.length == 3 ? Integer.parseInt(p[2]) : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public void setLink(String target, char side, int offset) {
+        link.set(target == null ? "" : target + "|" + side + "|" + offset);
+    }
+
+    public void clearLink() {
+        link.set("");
+    }
+
+    /** Frame shape for the next draw: which corners stay round and which edges touch a linked neighbour. */
+    public void setFrameJoins(int corners, boolean top, boolean bottom) {
+        frameCorners = corners;
+        joinedTop = top;
+        joinedBottom = bottom;
+    }
+
     public void resetPosition() {
+        link.reset();
         posX.reset();
         posY.reset();
         scale.reset();

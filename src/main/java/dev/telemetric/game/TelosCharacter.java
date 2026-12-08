@@ -17,6 +17,24 @@ public record TelosCharacter(int level, String className, String mode) {
     /** Telos classes in lower case. */
     public static final List<String> CLASSES = List.of("arcanist", "assassin", "huntress", "knight", "necromancer", "samurai");
 
+    /** Weapon type per class, same order as {@link #CLASSES} (copies of the server pack's {@code material/weapon/<type>/t<n>.png}, bundled in our jar as
+     * {@code assets/telemetric/textures/weapon/<type>/t<n>.png} so they survive pack changes). */
+    private static final List<String> WEAPONS = List.of("sceptre", "dagger", "bow", "sword", "staff", "katana");
+    /** Levels per weapon tier (1–30 = T1, 31–60 = T2, …) and the highest tier the pack has. */
+    private static final int LEVELS_PER_TIER = 30, MAX_TIER = 11;
+
+    /**
+     * The class's tiered weapon texture for a character level ({@code telemetric:textures/weapon/sword/t3.png}),
+     * one tier per 30 levels, capped at T11; level ≤ 0 (unknown) is T1. Null for an unknown class. 32×32, bundled.
+     */
+    public static String weaponTexture(String className, int level) {
+        if (className == null) return null;
+        int i = CLASSES.indexOf(className.toLowerCase(Locale.ROOT));
+        if (i < 0) return null;
+        int tier = Math.clamp((Math.max(level, 1) - 1) / LEVELS_PER_TIER + 1, 1, MAX_TIER);
+        return "telemetric:textures/weapon/" + WEAPONS.get(i) + "/t" + tier + ".png";
+    }
+
     /**
      * Mode glyphs in the Class value ({@code telos:misc} → {@code telos:icon/ruleset/...}, checked in the server pack on
      * 2026-11-17). Each ruleset has a plain and a {@code glowing/} icon: normal U+0370 / U+18056, hardcore (ironman)

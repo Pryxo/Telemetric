@@ -168,6 +168,8 @@ public final class ModuleManager {
         register(new PityCounterHud());
         register(new LifetimeStatsHud());
         register(new SessionStatsHud());
+        register(new dev.telemetric.module.impl.hud.DailyQuestHud());
+        register(new dev.telemetric.module.impl.hud.WeeklyQuestHud());
     }
 
     public <M extends Module> M register(M module) {

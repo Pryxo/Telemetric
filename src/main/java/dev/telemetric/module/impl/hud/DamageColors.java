@@ -72,6 +72,16 @@ public final class DamageColors {
         return DamageTiers.tier(amount);
     }
 
+    /**
+     * The fixed default damage scale applied to any number (e.g. a level: 50 = soft green, 100 = green, …), or null
+     * below the first tier (50).
+     */
+    public static ColorRamp scale(double value) {
+        int tier = DamageTiers.tier(value);
+        if (tier <= 0) return null;
+        return tier >= DamageTiers.TOP ? ShinyColors.RAMP : ColorRamp.solid(DamageTiers.color(tier));
+    }
+
     /** The tier the colours apply to: the hit's tier while the toggle is on, else 0. */
     public int tier(int tier) {
         return enabled() ? tier : 0;

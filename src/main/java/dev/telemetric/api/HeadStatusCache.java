@@ -17,11 +17,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * requested through {@code /status-bulk} (collected for {@link #BATCH_MS} first) in batches of up to
  * {@link HeadStatusApi#BULK_MAX}. Players without a
  * status are cached as "none" too, so we don't ask about them again before the TTL runs out. Read with {@link #get}.
+ * A stale entry keeps being served while its refresh is under way (up to {@link #KEEP_MS}), so titles never blink
+ * out when they're refreshed.
  */
 public final class HeadStatusCache {
 
     /** How long one player's status is kept before it is asked for again. */
     public static final long TTL_MS = 60_000L;
+    /** How long a stale entry is still served (while it's refreshed, or while requests fail) before it's dropped. */
+    public static final long KEEP_MS = 10 * 60_000L;
     /** How often the loaded players are checked for missing or stale statuses (cheap: only reads the cache). */
     public static final long SCAN_MS = 250L;
     /** How long newly due players are collected before one bulk request goes out (a crowd loading together). */
@@ -44,12 +48,14 @@ public final class HeadStatusCache {
     private HeadStatusCache() {}
 
     /**
-     * Cached status of a player. Empty if they have none, or if it isn't loaded yet or is older than {@link #TTL_MS};
-     * {@link #known} tells those cases apart.
+     * Cached status of a player. Empty if they have none or it isn't loaded yet. A stale entry (older than
+     * {@link #TTL_MS}, refresh pending) is still returned, up to {@link #KEEP_MS}; {@link #known} says if it's fresh.
      */
     public static Optional<HeadStatusApi.HeadStatus> get(String uuid) {
-        Entry e = fresh(uuid);
-        return e == null ? Optional.empty() : Optional.ofNullable(e.status());
+        if (uuid == null) return Optional.empty();
+        Entry e = CACHE.get(key(uuid));
+        return e == null || System.currentTimeMillis() - e.at() >= KEEP_MS
+                ? Optional.empty() : Optional.ofNullable(e.status());
     }
 
     /** True if a fresh answer is cached for this player (a status or "none"). */
@@ -57,9 +63,14 @@ public final class HeadStatusCache {
         return fresh(uuid) != null;
     }
 
-    /** Drops one player's entry so the next scan asks again, e.g. after you set or clear your own status. */
+    /**
+     * Marks one player's entry stale so the next scan asks again, e.g. after you set or clear your own status. The old
+     * status stays visible until the new answer arrives.
+     */
     public static void invalidate(String uuid) {
-        if (uuid != null) CACHE.remove(key(uuid));
+        if (uuid == null) return;
+        long staleAt = System.currentTimeMillis() - TTL_MS;
+        CACHE.computeIfPresent(key(uuid), (k, e) -> new Entry(e.status(), Math.min(e.at(), staleAt)));
     }
 
     private static Entry fresh(String uuid) {
@@ -73,12 +84,13 @@ public final class HeadStatusCache {
         long now = System.currentTimeMillis();
         if (now - lastScan < SCAN_MS) return;
         lastScan = now;
-        CACHE.values().removeIf(e -> now - e.at() >= TTL_MS);
+        CACHE.values().removeIf(e -> now - e.at() >= KEEP_MS);
 
         List<String> due = new ArrayList<>();
         for (String id : PlayerAdapter.loadedPlayerIds()) {
             String k = key(id);
-            if (!CACHE.containsKey(k) && !PENDING.contains(k)) due.add(id);
+            Entry e = CACHE.get(k);
+            if ((e == null || now - e.at() >= TTL_MS) && !PENDING.contains(k)) due.add(id);
         }
         if (due.isEmpty()) {
             dueSince = 0;
@@ -97,7 +109,7 @@ public final class HeadStatusCache {
         HeadStatusApi.statusBulk(ids).whenComplete((res, e) -> {
             try {
                 if (e != null) {
-                    // nothing gets cached, so a scan after RETRY_MS tries again
+                    // nothing gets cached (stale entries stay shown), so a scan after RETRY_MS tries again
                     retryAt = System.currentTimeMillis() + RETRY_MS;
                     Telemetric.LOGGER.warn("[Telemetric] HeadStatus bulk status failed: {}", HeadStatusApi.rootMessage(e));
                     return;

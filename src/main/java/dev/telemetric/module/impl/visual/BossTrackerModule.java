@@ -243,7 +243,8 @@ public final class BossTrackerModule extends LinesHudModule {
         return icon(t.boss);
     }
 
-    private static HudIcon icon(Boss b) {
+    /** The boss's icon (item model, or its texture if the pack has no model), or null. Also used by the Party HUD. */
+    public static HudIcon icon(Boss b) {
         if (b.icon().isEmpty()) return null;
         // an item model if the pack has one, otherwise its texture (Cog Sentinel's gear is in material/bosses/ and has no model)
         int colon = b.icon().indexOf(':');
