@@ -128,15 +128,23 @@ public final class RealmBossTracker {
         return INSTANCE;
     }
 
+    /** False in Tutorial / Mission. */
+    private static boolean tracking() {
+        return !PlayerAdapter.inTutorialOrMission();
+    }
+
     /** Subscribes to the chat lines and menu reads (once). Call {@link #clear()} when a new realm is joined. */
     public void start() {
         if (started) return;
         started = true;
-        ChatBus.on(BOSS_LINE, m -> onBossLine(m.group(1).trim(), m.group(2)));
-        ChatBus.on(DEFEATED, this::onDefeated);
-        ChatBus.on(SPAWNED, this::onSpawned);
-        ChatBus.on(COUNTER, m -> onCounter(m.group(0).trim(), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))));
-        ChatBus.on(ANY_LINE, m -> onReadyLine(m.group(0).trim()));
+        // Tutorial / Mission bosses aren't realm bosses: ignore their lines there
+        ChatBus.on(BOSS_LINE, m -> { if (tracking()) onBossLine(m.group(1).trim(), m.group(2)); });
+        ChatBus.on(DEFEATED, m -> { if (tracking()) onDefeated(m); });
+        ChatBus.on(SPAWNED, m -> { if (tracking()) onSpawned(m); });
+        ChatBus.on(COUNTER, m -> {
+            if (tracking()) onCounter(m.group(0).trim(), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+        });
+        ChatBus.on(ANY_LINE, m -> { if (tracking()) onReadyLine(m.group(0).trim()); });
         BossMenuAdapter.onMenuClosed(this::readMenu);
         TelosData.BOSSES.onChange(t -> clear());
         clear();

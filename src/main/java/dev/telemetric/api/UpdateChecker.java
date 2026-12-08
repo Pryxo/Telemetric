@@ -52,7 +52,10 @@ public final class UpdateChecker {
             }
             Release best = newest(JsonParser.parseString(res.body()).getAsJsonArray());
             String current = strip(Telemetric.version());
-            if (best != null && compare(best.version(), current) > 0) {
+            // The running jar's own suffix (-dev, -beta, …) never makes it older than the same-numbered release:
+            // 1.0.2-dev is a build of 1.0.2, so only a higher number counts as an update.
+            String currentBase = current.split("[+-]", 2)[0];
+            if (best != null && compare(best.version(), currentBase) > 0) {
                 newer = best;
                 Telemetric.LOGGER.info("Update available: {} -> {}", current, best.version());
             }

@@ -142,9 +142,11 @@ public final class Telemetric implements ClientModInitializer {
         }
         dev.telemetric.game.ScreenOpener.tick(client); // /tm, /tm edithud
         moduleKeyHandler.tick();
-        guardedTick("Dungeon tracker", DungeonTracker.get()::tick);
-        guardedTick("Realm boss tracker", RealmBossTracker.get()::tick);
-        guardedTick("Loot tracker", LootTracker.get()::tick);
+        if (!dev.telemetric.game.PlayerAdapter.inTutorialOrMission()) { // nothing to track there
+            guardedTick("Dungeon tracker", DungeonTracker.get()::tick);
+            guardedTick("Realm boss tracker", RealmBossTracker.get()::tick);
+            guardedTick("Loot tracker", LootTracker.get()::tick);
+        }
         guardedTick("Quest tracker", dev.telemetric.tracking.QuestTracker.get()::tick);
         guardedTick("Wiki stats scan", WikiStatsScan.get()::tick);
         guardedTick("Head status cache", dev.telemetric.api.HeadStatusCache::tick); // loaded players, every 10 s, cached 15 min

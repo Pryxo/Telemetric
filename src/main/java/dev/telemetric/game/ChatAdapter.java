@@ -62,6 +62,9 @@ public final class ChatAdapter {
     static ChatMessage convert(Component component, boolean overlay) {
         List<ChatSegment> runs = new ArrayList<>();
         component.visit((style, text) -> {
+            // an item sprite (ObjectContents) visits as a placeholder char in a sprite font: use its id like
+            // getString() does, so "got Leafal Force[telos:material/…-shiny]" keeps its model tag
+            if (style.getFont() instanceof FontDescription.AtlasSprite sprite) text = "[" + sprite.spriteId() + "]";
             runs.add(new ChatSegment(text, style.isBold(), style.isItalic(), style.isUnderlined(),
                     style.isStrikethrough(), style.isObfuscated(),
                     style.getClickEvent() != null || style.getHoverEvent() != null, fontId(style)));

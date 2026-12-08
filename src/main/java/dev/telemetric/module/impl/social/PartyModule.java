@@ -279,8 +279,9 @@ public class PartyModule extends Module {
         int cls = ch == null ? 0 : TelosCharacter.CLASSES.indexOf(ch.className().toLowerCase(Locale.ROOT)) + 1;
         String region = here == null ? "" : regionName(here), realm = here == null ? "" : here.realm();
         String area = Objects.requireNonNullElse(PlayerAdapter.locationName(), "");
-        boolean dungeon = DungeonAdapter.isInDungeon();
-        String boss = dungeon ? null : bossHere();
+        boolean sandbox = PlayerAdapter.inTutorialOrMission(); // its bosses / instances aren't real ones
+        boolean dungeon = !sandbox && DungeonAdapter.isInDungeon();
+        String boss = dungeon || sandbox ? null : bossHere();
         if (boss != null) area = boss; // the HUD shows area only for dungeons / bosses, so it carries the boss name
         TelosCharacter.ModeGlyph mode = TelosCharacter.currentModeGlyph();
         int glyph = mode == null ? 0 : mode.codePoint();

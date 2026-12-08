@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.resources.Identifier;
@@ -21,7 +22,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <p>
  * A dropped bag shows as a totem pop of {@code telos:<totem>}, read in {@code GameRendererMixin} before Custom Bags
  * swaps the model. The bag-open sound ({@code noise:player.bags.open*}) starts a scan over the next {@link #SCAN_TICKS}
- * ticks that reports each glowing dropped item within {@link #SCAN_RADIUS} blocks once (Telos makes your own loot glow).
+ * ticks that reports each glowing dropped item within {@link #SCAN_RADIUS} blocks once (Telos makes your own loot
+ * glow), with its unique id ({@code realm:data_uuid}), so a tracker can tell two copies apart. Picking an item up
+ * doesn't matter: the server reset the pity when it dropped. *
  */
 public final class DropAdapter {
 
@@ -32,14 +35,15 @@ public final class DropAdapter {
 
         /**
          * A dropped item is glowing near you after a bag opened. {@code model} is its full item model id; {@code shiny}
-         * = the stack is marked shiny ({@link #isShiny}), since a shiny can carry the normal item's model.
+         * = the stack is marked shiny ({@link #isShiny}); {@code itemId} = its unique id ({@link #itemId}).
          */
-        default void itemGlowing(String model, boolean shiny) {}
+        default void itemGlowing(String model, boolean shiny, String itemId) {}
     }
 
     private static final String OPEN_SOUND = "noise:player.bags.open";
-    private static final int SCAN_TICKS = 20;
-    private static final double SCAN_RADIUS = 10;
+    private static final int SCAN_TICKS = 60;
+    /** Only your own loot glows, so this can be wide (a shiny landed 12 blocks away and a 10-block scan missed it). */
+    private static final double SCAN_RADIUS = 24;
 
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static final Set<Integer> SEEN = new HashSet<>();
@@ -85,24 +89,39 @@ public final class DropAdapter {
         for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, self.getBoundingBox().inflate(SCAN_RADIUS),
                 it -> it.isAlive() && it.isCurrentlyGlowing())) {
             if (!SEEN.add(e.getId())) continue;
-            Identifier model = e.getItem().get(DataComponents.ITEM_MODEL);
+            ItemStack stack = e.getItem();
+            Identifier model = stack.get(DataComponents.ITEM_MODEL);
             if (model == null) continue;
-            String id = model.toString();
-            boolean shiny = isShiny(e.getItem());
-            for (Listener l : LISTENERS) l.itemGlowing(id, shiny);
+            String id = itemId(stack);
+            if (id == null) id = "entity:" + e.getId();
+            boolean shiny = isShiny(stack);
+            for (Listener l : LISTENERS) l.itemGlowing(model.toString(), shiny, id);
         }
     }
 
+    /** A Telos item's unique id ({@code realm:data_uuid}, the same on the ground and in the inventory), or null. */
+    private static String itemId(ItemStack stack) {
+        Tag uuid = publicValues(stack).get("realm:data_uuid");
+        return uuid == null ? null : "uuid:" + uuid;
+    }
+
+    private static CompoundTag publicValues(ItemStack stack) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        return data == null || data.isEmpty() ? new CompoundTag() : data.copyTag().getCompoundOrEmpty("PublicBukkitValues");
+    }
+
     /**
-     * Whether a Telos item stack is a shiny: the {@code telos:shiny} tooltip style, or a {@code shiny} entry in its
-     * {@code realm:data_features}. Not verified on a real dropped shiny; the drop line still decides (LootTracker).
+     * Whether a Telos item stack is a shiny: the {@code telos:shiny} tooltip style, a {@code realm:item_type} ending in
+     * {@code -shiny}, or a {@code shiny} entry in its {@code realm:data_features}. Verified live on dropped and held
+     * shinies (Leafal Force, Krakatoa): style {@code telos:shiny}, item type and model ending in {@code -shiny}.
      */
     static boolean isShiny(ItemStack stack) {
         Identifier style = stack.get(DataComponents.TOOLTIP_STYLE);
         if (style != null && "shiny".equals(style.getPath())) return true;
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        if (data == null || data.isEmpty()) return false;
-        Tag features = data.copyTag().getCompoundOrEmpty("PublicBukkitValues").get("realm:data_features");
+        CompoundTag values = publicValues(stack);
+        Tag type = values.get("realm:item_type");
+        if (type != null && type.toString().replace("\"", "").endsWith("-shiny")) return true;
+        Tag features = values.get("realm:data_features");
         return features != null && features.toString().replace("\\\"", "\"").contains("\"shiny\"");
     }
 }

@@ -77,6 +77,10 @@ public final class WikiStatsScan {
             Toasts.error("Join Telos to update from the wiki");
             return;
         }
+        if (PlayerAdapter.inTutorialOrMission()) {
+            Toasts.error("Leave the Tutorial / Mission to update from the wiki");
+            return;
+        }
         categoriesDone.clear();
         dungeonsDone.clear();
         totals.clear();
@@ -94,6 +98,10 @@ public final class WikiStatsScan {
         long now = System.currentTimeMillis();
         if (!ServerGate.onTelos()) {
             stop("Wiki update stopped (left Telos)", false);
+            return;
+        }
+        if (PlayerAdapter.inTutorialOrMission()) {
+            stop("Wiki update stopped (Tutorial / Mission)", false);
             return;
         }
         switch (step) {

@@ -184,7 +184,7 @@ public final class NametagModule extends Module {
 
     @Override
     public void onTick() {
-        if (!currencyOn() || !ServerGate.onTelos() || !PlayerAdapter.isInWorld()) {
+        if (!currencyOn() || !ServerGate.onTelos() || !PlayerAdapter.isInWorld() || PlayerAdapter.inTutorialOrMission()) {
             BalanceLookup.cancel();
             return;
         }

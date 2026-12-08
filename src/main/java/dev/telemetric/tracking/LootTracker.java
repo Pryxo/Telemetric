@@ -40,9 +40,9 @@ import java.util.regex.Pattern;
  *   <li>Bonus chest ({@code Bonus chest has been unlocked}): one more roll of the last killed boss, so +1.</li>
  *   <li>Drop: your glowing loot after a bag opens ({@link DropAdapter}), or the server's
  *       {@code [realm-3] ͱ <you> got <item>[telos:<model>] from <place>} line (the model id picks
- *       the drop, {@code -shiny} included). That drop's pity goes back to 0 and {@link Listener#onDrop} fires once
- *       ({@link DropDedup}: a glow sighting waits a few seconds and the item's chat line replaces it, so a shiny whose
- *       dropped entity has the normal model doesn't reset the normal pity too).</li>
+ *       the drop, {@code -shiny} included). That drop's pity goes back to 0 and {@link Listener#onDrop} fires once per
+ *       dropped item ({@link DropDedup}: items by their unique id, so a shiny and a normal of the same item in one bag
+ *       both count; a got line and a sighting of the same drop are one).</li>
  *   <li>Mob kill: a dungeon mob with drops of its own (Boss.json {@code mob}, e.g. Dyerftum Overlord → Wild
  *       Wisps in Illarius' Hideout). If its nameplate (a text display in the Telos plate font) vanishes within
  *       {@value #MOB_KILL_RANGE} blocks of you while the chunk is still loaded, it was killed near you and its drops get
@@ -187,21 +187,26 @@ public final class LootTracker {
     public void start() {
         if (started) return;
         started = true;
-        ChatBus.on(LEADERBOARD, m -> onLeaderboard(m.group()));
-        ChatBus.on(BONUS_CHEST, m -> onBonusChest());
-        ChatBus.on(DROP_LINE, this::onDropLine);
-        ChatBus.on(KILL_MESSAGE, m -> onKillMessage(m.group()));
+        // Tutorial / Mission: nothing there counts (no pity, kills, drops or bags)
+        ChatBus.on(LEADERBOARD, m -> { if (!PlayerAdapter.inTutorialOrMission()) onLeaderboard(m.group()); });
+        ChatBus.on(BONUS_CHEST, m -> { if (!PlayerAdapter.inTutorialOrMission()) onBonusChest(); });
+        ChatBus.on(DROP_LINE, m -> { if (!PlayerAdapter.inTutorialOrMission()) onDropLine(m); });
+        ChatBus.on(KILL_MESSAGE, m -> { if (!PlayerAdapter.inTutorialOrMission()) onKillMessage(m.group()); });
         DropAdapter.addListener(new DropAdapter.Listener() {
             @Override
             public void bagPopped(String totem) {
-                onBag(totem);
+                if (!PlayerAdapter.inTutorialOrMission()) onBag(totem);
             }
 
             @Override
-            public void itemGlowing(String model, boolean shiny) {
+            public void itemGlowing(String model, boolean shiny, String itemId) {
+                if (PlayerAdapter.inTutorialOrMission()) return;
                 Drop d = dropFromModel(TelosData.LOOT.get(), model, shiny);
-                if (d != null) dedup.glow(d, System.currentTimeMillis());
+                if (d == null) return;
+                Drop counted = dedup.glow(d, itemId, System.currentTimeMillis());
+                if (counted != null) dropped(counted);
             }
+
         });
     }
 
@@ -230,7 +235,6 @@ public final class LootTracker {
 
     /** Client tick (on Telos): every few ticks it follows the nameplates of this dungeon's named mobs. */
     public void tick() {
-        flushGlowDrops();
         markHits();
         if (++mobTicks % MOB_SCAN_TICKS != 0) return;
         PityScopes.get().tick(TrackingStore.of(PlayerAdapter.accountId()));
@@ -558,8 +562,8 @@ public final class LootTracker {
     }
 
     /**
-     * The drop a glowing dropped item is, or null. {@code shinyStack} = the stack itself is marked shiny (a shiny can
-     * carry the normal item model); then only the shiny variant counts, never the normal drop.
+     * The drop a dropped item is, or null. {@code shinyStack} = the stack itself is marked shiny (its
+     * model ends in {@code -shiny} too, verified live); then only the shiny variant counts, never the normal drop.
      */
     static Drop dropFromModel(LootTable table, String model, boolean shinyStack) {
         boolean shiny = shinyStack || isShinyModel(model);
@@ -591,11 +595,6 @@ public final class LootTracker {
         if (d == null) return;
         Drop counted = dedup.chat(d, System.currentTimeMillis());
         if (counted != null) dropped(counted);
-    }
-
-    /** Glow sightings that waited {@link DropDedup#GLOW_WAIT_MS} without a chat line for their item count now. */
-    private void flushGlowDrops() {
-        for (Drop d : dedup.due(System.currentTimeMillis())) dropped(d);
     }
 
     /** Resets {@code drop}'s pity and tells the listeners. Only called once per drop ({@link DropDedup}). */

@@ -74,9 +74,10 @@ public class DiscordRpcModule extends Module {
         if (!PlayerAdapter.isInWorld()) return;
         everOnTelos = true;
         TelosServer server = TelosServer.current();
-        List<String> bosses = BossBarAdapter.knownBosses();
+        boolean sandbox = PlayerAdapter.inTutorialOrMission(); // no real boss / dungeon there
+        List<String> bosses = sandbox ? List.of() : BossBarAdapter.knownBosses();
         snapshot = new Snapshot(server == null ? null : server.display(), PlayerAdapter.locationName(),
-                bosses.isEmpty() ? null : bosses.getFirst(), DungeonAdapter.isInDungeon(),
+                bosses.isEmpty() ? null : bosses.getFirst(), !sandbox && DungeonAdapter.isInDungeon(),
                 TelosCharacter.current().orElse(null), System.currentTimeMillis());
     }
 

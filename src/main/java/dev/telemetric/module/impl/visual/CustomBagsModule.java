@@ -43,7 +43,7 @@ public final class CustomBagsModule extends Module {
             "Stop the custom sound when you change world or dimension. Off = it keeps playing", true));
     private final ModeSetting quality = add(new ModeSetting("Picture Quality",
             "Resolution your pictures and GIFs load at. Lower = less memory and less work per frame. Original = the file's own"
-                    + " size (up to 1024 px)",
+                    + " size (up to 2048 px)",
             "High", "Low", "Medium", "High", "Original"));
     private final Map<String, BagTab> tabs = new LinkedHashMap<>();
 
@@ -52,7 +52,7 @@ public final class CustomBagsModule extends Module {
         return switch (quality.get()) {
             case "Low" -> 256;
             case "Medium" -> 512;
-            case "Original" -> 0;
+            case "Original" -> 2048;
             default -> 1024;
         };
     }

@@ -179,6 +179,24 @@ public final class PlayerAdapter {
         return s != null && s.realmKey().startsWith("hub");
     }
 
+    /**
+     * True on a Tutorial or Mission server (Tab "Server" realm {@code tutorial…} / {@code mission…}, incl. the Missions
+     * hub; or a {@code telos:tutorial…} / {@code telos:mission…} world). Nothing there counts: no pity / loot / boss
+     * tracking, no background commands ({@code /balance}, {@code /wiki}), no boss or dungeon in the party status.
+     */
+    public static boolean inTutorialOrMission() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        Identifier id = level.dimension().identifier();
+        if ("telos".equals(id.getNamespace()) && isTutorialOrMission(id.getPath())) return true;
+        TelosServer s = TelosServer.current();
+        return s != null && isTutorialOrMission(s.realmKey());
+    }
+
+    private static boolean isTutorialOrMission(String name) {
+        return name.startsWith("tutorial") || name.startsWith("mission");
+    }
+
     /** Interpolated position of the player's feet this frame, or null. */
     public static Point feet(float partialTick) {
         LocalPlayer p = player();

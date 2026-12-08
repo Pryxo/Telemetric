@@ -77,8 +77,9 @@ public final class ImageFrames {
         return new StillSource(img);
     }
 
-    /** Size a {@code w}×{@code h} canvas is decoded at: longest side ≤ {@code maxPx}, aspect kept, never upscaled. */
+    /** Size a {@code w}×{@code h} canvas is decoded at: longest side ≤ {@code maxPx} ({@link #MAX_SIZE} if ≤ 0), aspect kept, never upscaled. */
     public static int[] outSize(int w, int h, int maxPx) {
+        if (maxPx <= 0) maxPx = MAX_SIZE;
         double f = Math.min(1.0, maxPx / (double) Math.max(w, h));
         return new int[]{Math.max(1, (int) Math.round(w * f)), Math.max(1, (int) Math.round(h * f))};
     }
