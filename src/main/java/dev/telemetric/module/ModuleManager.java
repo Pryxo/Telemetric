@@ -3,6 +3,7 @@ package dev.telemetric.module;
 import dev.telemetric.module.impl.visual.BossTrackerModule;
 import dev.telemetric.module.impl.visual.MapModule;
 import dev.telemetric.module.impl.visual.WaypointsModule;
+import dev.telemetric.module.impl.visual.DungeonWaypointsModule;
 import dev.telemetric.module.impl.visual.MinimapHud;
 import dev.telemetric.module.impl.hud.PityCounterHud;
 import dev.telemetric.module.impl.hud.LifetimeStatsHud;
@@ -103,6 +104,12 @@ public final class ModuleManager {
         register(abilityRange);
         register(new AssassinStacksHud());
         register(new LowHealthWarningHud());
+        register(new dev.telemetric.module.impl.combat.HpPotsHud());
+        // boss fights: phases from callouts.json, shouts / reminder bosses from bossFights.json
+        register(new dev.telemetric.module.impl.combat.CustomBossBarHud());
+        register(new dev.telemetric.module.impl.combat.BossPhaseTrackerHud());
+        register(new dev.telemetric.module.impl.combat.PhaseAnnouncerHud());
+        register(new dev.telemetric.module.impl.combat.BossRemindersHud());
         register(new HealIndicatorModule());
         register(new AutoClickerModule());
 
@@ -113,6 +120,7 @@ public final class ModuleManager {
         register(new BossTrackerModule()); // realm bosses: HUD list
         register(new MapModule()); // Telos Map screen + pins
         register(new WaypointsModule()); // world waypoints: live bosses + every Telos Map point
+        register(new DungeonWaypointsModule()); // your own waypoints per dungeon (boxes/areas + text)
         register(new MinimapHud());
         register(new FullbrightModule());
         register(new CameraModule());

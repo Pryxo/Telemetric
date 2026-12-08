@@ -24,6 +24,13 @@ public abstract class SoundEngineMixin {
         }
     }
 
+    /** Sound Editor: lets an edit above 100 % actually play louder (vanilla clamps every sound's volume to 1). */
+    @Inject(method = "calculateVolume(Lnet/minecraft/client/resources/sounds/SoundInstance;)F", at = @At("RETURN"), cancellable = true)
+    private void telemetric$editVolume(SoundInstance sound, CallbackInfoReturnable<Float> cir) {
+        float boost = SoundEditorAdapter.volumeBoost(sound, sound.getVolume());
+        if (boost > 1f) cir.setReturnValue(cir.getReturnValueF() * boost);
+    }
+
     /** Sound Editor: a sound replaced by your own file plays at the edit's pitch, not the game's / server's. */
     @Inject(method = "calculatePitch", at = @At("HEAD"), cancellable = true)
     private void telemetric$editPitch(SoundInstance sound, CallbackInfoReturnable<Float> cir) {

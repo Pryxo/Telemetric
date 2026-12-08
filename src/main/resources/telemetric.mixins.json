@@ -9,6 +9,8 @@
 		"AvatarRendererMixin",
 		"BossHealthOverlayAccessor",
 		"BossHealthOverlayMixin",
+		"LerpingBossEventAccessor",
+		"ChannelMixin",
 		"GuiGraphicsExtractorTooltipMixin",
 		"ChatComponentAccessor",
 		"ChatComponentMixin",

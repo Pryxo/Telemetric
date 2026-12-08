@@ -80,6 +80,19 @@ public record CalloutTable(Cooldown cooldown, Map<String, Integer> barFrom, List
         return null;
     }
 
+    /** The boss's phases, highest {@code from} first; empty if it has no phase table. */
+    public List<Stage> stages(String boss) {
+        List<Stage> stages = boss == null ? null : phases.get(Names.key(boss));
+        return stages == null ? List.of() : stages;
+    }
+
+    /** {@link #bossPercent} without rounding: the boss's own HP fraction (0..1) for a bar fraction. */
+    public float bossFraction(String boss, float barFraction) {
+        Integer from = boss == null ? null : barFrom.get(Names.key(boss));
+        float f = from == null ? barFraction : (barFraction * 100f - from) / (100 - from);
+        return Math.clamp(f, 0f, 1f);
+    }
+
     /** Phase name for the boss at {@code hp} %, or null if the boss has no phase table. */
     public String phase(String boss, int hp) {
         List<Stage> stages = phases.get(Names.key(boss));

@@ -52,6 +52,8 @@ public final class Durations {
     public static final int TREASURE_SPIN_LOOP = 4800;
     /** One up-and-back sweep of the Wayfinder clear mob scan rings. Looping, so not capped. */
     public static final int MOB_SCAN_LOOP = 2200;
+    /** One glow pulse (bright, dim, bright) of a Dungeon Waypoint's box. Looping, so not capped. */
+    public static final int WAYPOINT_PULSE_LOOP = 2000;
     /** A click ripple spreading over a row and fading out. */
     public static final int RIPPLE = 450;
     /** A bouncy switch knob (Interface → Bouncy Toggles): longer than MICRO so the overshoot is visible. */

@@ -254,6 +254,22 @@ public final class PlayerAdapter {
         return p == null ? null : new Point(p.getX(), p.getEyeY(), p.getZ());
     }
 
+    /**
+     * The block the crosshair points at, up to {@code range} blocks away (fluids ignored), as {x, y, z}; or null if
+     * nothing solid is in range or outside a world.
+     */
+    public static int[] lookedBlock(double range) {
+        LocalPlayer p = player();
+        if (p == null) return null;
+        Vec3 from = p.getEyePosition();
+        Vec3 to = from.add(p.getLookAngle().scale(range));
+        net.minecraft.world.phys.BlockHitResult hit = p.level().clip(new net.minecraft.world.level.ClipContext(from, to,
+                net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p));
+        if (hit == null || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return null;
+        net.minecraft.core.BlockPos b = hit.getBlockPos();
+        return new int[]{b.getX(), b.getY(), b.getZ()};
+    }
+
     /** Unit look direction {x, y, z}, or null. */
     public static double[] look() {
         LocalPlayer p = player();

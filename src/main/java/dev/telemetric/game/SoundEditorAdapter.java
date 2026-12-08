@@ -194,6 +194,20 @@ public final class SoundEditorAdapter {
         return Math.clamp(sound.getPitch().sample(PITCH_RANDOM), SoundEdit.MIN_PITCH, SoundEdit.MAX_PITCH);
     }
 
+    /**
+     * Gain the engine's 0..1 clamp cut off from an edited sound: vanilla clamps {@code instance.getVolume()} to 1 before
+     * the volume sliders, so an edit above 100 % on a sound that already plays at 1 was silently undone. Returns the
+     * factor to multiply the clamped gain by ({@code min(raw, editVolume)}, so a server's own volume above 1 — which
+     * only means "audible further away" — is never boosted on its own), or 1 for no boost.
+     */
+    public static float volumeBoost(SoundInstance instance, float rawVolume) {
+        if (!enabled || rawVolume <= 1f) return 1f;
+        SoundEdit edit = SoundEdits.all().get(instance.getIdentifier().toString());
+        if (edit == null || edit.kind() == SoundEdit.Kind.MUTE || edit.volume() <= 1f) return 1f;
+        if (instance instanceof Preview pv && pv.fixed != null) return 1f; // "play the original" preview
+        return Math.min(rawVolume, edit.volume());
+    }
+
     private static String stem(Identifier path) {
         if (!Telemetric.MOD_ID.equals(path.getNamespace())) return null;
         String p = path.getPath();

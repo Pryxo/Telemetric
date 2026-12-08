@@ -16,7 +16,8 @@ import java.util.List;
  *   README.txt         what lives where
  *   settings/          meta.json, layout.json, profiles/  (your module settings + GUI layout)
  *   saved/             things the mod records for you: stash.json, tracking/, server-packs.json
- *   custom/            your own files: bags/ (custom bag pictures), sound-editor/ (Sound Editor)
+ *   custom/            your own files: bags/ (custom bag pictures), sound-editor/ (Sound Editor),
+ *                      dungeon-waypoints.json (Dungeon Waypoints)
  *   data/overrides/    hand-placed copies of shared data tables (win over everything)
  *   data/cache/        downloaded shared data tables (safe to delete)
  * </pre>
@@ -46,6 +47,8 @@ public final class ModPaths {
     public static final Path SOUNDS = CUSTOM.resolve("sounds");
     /** Sound Editor: {@code edits.json} + {@code files/} (the audio files you picked or imported). */
     public static final Path SOUND_EDITOR = CUSTOM.resolve("sound-editor");
+    /** Dungeon Waypoints: every waypoint, grouped by dungeon name. */
+    public static final Path DUNGEON_WAYPOINTS = CUSTOM.resolve("dungeon-waypoints.json");
 
     public static final Path DATA = ROOT.resolve("data");
     public static final Path DATA_OVERRIDES = DATA.resolve("overrides");
@@ -69,6 +72,7 @@ public final class ModPaths {
             custom/            Your own files.
               bags/            Custom bag pictures.
               sound-editor/    Sound Editor: edits.json + files/ (your replacement sounds).
+              dungeon-waypoints.json  Dungeon Waypoints (per dungeon name).
             data/
               overrides/       Put a shared data table here to override it locally.
               cache/           Downloaded shared data tables (safe to delete).

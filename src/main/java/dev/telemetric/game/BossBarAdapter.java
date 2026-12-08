@@ -295,6 +295,54 @@ public final class BossBarAdapter {
         return out;
     }
 
+    /**
+     * A showing bar of a known boss.
+     *
+     * @param id       bar id (a new id = a new fight or the next stage)
+     * @param boss     boss name from tables/Boss.json
+     * @param progress the bar's real fill 0..1 (not the 100 ms slide vanilla draws)
+     * @param tint     Boss Stage Tracker stage colour of this boss (ARGB), or 0
+     */
+    public record LiveBar(UUID id, String boss, float progress, int tint) {}
+
+    /** The bars of known bosses that are showing, in bar order, with their real fill. */
+    public static List<LiveBar> liveBossBars() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui == null || !ServerGate.onTelos()) return List.of();
+        Map<UUID, LerpingBossEvent> events = ((BossHealthOverlayAccessor) mc.gui.getBossOverlay()).telemetric$getEvents();
+        if (events.isEmpty()) return List.of();
+        TelosData.BossBars bars = TelosData.BOSS_BARS.get();
+        List<LiveBar> out = new ArrayList<>(2);
+        for (LerpingBossEvent e : events.values()) {
+            String n = bars.nameFor(e.getName().hashCode());
+            if (n == null) continue;
+            float p = ((dev.telemetric.mixin.LerpingBossEventAccessor) e).telemetric$getTargetPercent();
+            out.add(new LiveBar(e.getId(), n, Math.clamp(p, 0f, 1f), tintFor(e.getName())));
+        }
+        return out;
+    }
+
+    private static volatile boolean hideKnown;
+    private static final Map<Component, Boolean> hideCache = new java.util.IdentityHashMap<>();
+
+    /** Custom Boss Bar → Hide Vanilla Bar: vanilla skips the bars (and titles) of known bosses. */
+    public static void setHideKnownBars(boolean hide) {
+        hideKnown = hide;
+    }
+
+    /** True when vanilla shouldn't draw the bar with this name. Read by {@code BossHealthOverlayMixin}. */
+    public static boolean hiddenFor(Component name) {
+        if (!hideKnown || name == null || !ServerGate.onTelos()) return false;
+        // the server keeps the same name object until it renames the bar, so the lookup is cached per object
+        Boolean hidden = hideCache.get(name);
+        if (hidden == null) {
+            if (hideCache.size() > 32) hideCache.clear();
+            hidden = TelosData.BOSS_BARS.get().nameFor(name.hashCode()) != null;
+            hideCache.put(name, hidden);
+        }
+        return hidden;
+    }
+
     /** Lower-cased Latin letters only. Drops colour codes, numbers and glyphs. */
     private static String letters(Component c) {
         if (c == null) return "";

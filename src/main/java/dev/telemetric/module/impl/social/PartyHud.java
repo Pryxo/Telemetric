@@ -46,13 +46,15 @@ public final class PartyHud extends HudModule {
     private static final String LAYOUT_CLASSIC = "Classic", LAYOUT_COMPACT = "Compact";
     private static final String ICON_HEAD = "Player Head", ICON_CLASS = "Class Icon", ICON_BOTH = "Both",
             ICON_NONE = "None";
+    private static final String LEADER_STAR = "Star", LEADER_BORDER = "Golden Border", LEADER_BOTH = "Both",
+            LEADER_OFF = "Off";
     private static final int BADGE = 11, BAR_MIN_W = 60;
 
     private final PartyModule module;
 
     private final ModeSetting layout = add(new ModeSetting("Layout",
             "Classic: one line per member. Compact: big head, level | name with the location on the right, HP bar below",
-            LAYOUT_CLASSIC, LAYOUT_CLASSIC, LAYOUT_COMPACT));
+            LAYOUT_COMPACT, LAYOUT_CLASSIC, LAYOUT_COMPACT));
     private final BooleanSetting showSelf = add(new BooleanSetting("Show Yourself", "Also list your own row", false));
     private final ModeSetting icon = add(new ModeSetting("Icon",
             "The icon on the left: the member's head, their class weapon (one tier per 30 levels: T1 = Lv 1–30, "
@@ -66,7 +68,11 @@ public final class PartyHud extends HudModule {
     private final BooleanSetting showLevel = add(new BooleanSetting("Show Level", "The member's level, coloured like the damage scale (50+ green, 100+ …)", true));
     private final BooleanSetting showStatusTitle = add(new BooleanSetting("Show Status Title",
             "The member's equipped head status (same as the Nametag Status Title), in front of the location", true));
-    private final BooleanSetting showLeader = add(new BooleanSetting("Show Leader Star", "★ in front of the leader", true));
+    private final ModeSetting leaderStyle = add(new ModeSetting("Leader Style",
+            "How the leader is marked: ★ next to their name, a golden border around their icon, or both",
+            LEADER_STAR, LEADER_STAR, LEADER_BORDER, LEADER_BOTH, LEADER_OFF));
+    private final BooleanSetting summonBorder = add(new BooleanSetting("Summon Border",
+            "A purple border around the icon of members with the summon permission", true));
     private final ModeSetting hpFormat = add(new ModeSetting("HP", "How HP is shown",
             HP_FULL, HP_FULL, HP_PERCENT, HP_CURRENT, "Off"));
     private final NumberSetting lowHp = add(new NumberSetting("Low HP", "Below this, HP uses the Low HP colour",
@@ -83,7 +89,7 @@ public final class PartyHud extends HudModule {
 
     private final HudColor titleColor, leaderColor, nameColor, offlineColor, hpColor, lowHpColor, realmColor,
             dungeonColor, bossColor, distanceColor, separatorColor, levelColor, hpBackColor, hpBorderColor,
-            hpTextColor, statusTitleColor;
+            hpTextColor, statusTitleColor, leaderBorderColor, summonBorderColor;
 
     PartyHud(PartyModule module) {
         super("Party HUD", "Your party members with head, class, HP and location", Category.SOCIAL, 0.0, 0.35, true);
@@ -92,6 +98,9 @@ public final class PartyHud extends HudModule {
         addFrameSettings(true);
         titleColor = paletteColor("Title", "The \"Party (n/max)\" row", Theme::accent);
         leaderColor = hudColor("Leader Star", "The ★ in front of the leader", () -> 0xFFFFD54F);
+        leaderBorderColor = hudColor("Leader Border", "The border around the leader's icon", () -> 0xFFFFC21A);
+        summonBorderColor = hudColor("Summon Border", "The border around icons of members who can summon",
+                () -> 0xFFB04CFF);
         nameColor = paletteColor("Name", "Member names", Theme::text);
         offlineColor = paletteColor("Offline", "Names and text of offline members", Theme::textDisabled);
         hpColor = hudColor("HP", "HP above the Low HP mark", () -> 0xFF55FF55);
@@ -140,10 +149,21 @@ public final class PartyHud extends HudModule {
      * (0-1, or -1 = no bar) with {@code hpText} inside the bar, and {@code offline} in the bar's place.
      */
     private record Row(List<Part> parts, List<Part> right, double hp, boolean lowHp, String hpText, boolean offline,
-                       Part head, Part cls) {
-        Row(List<Part> parts) {
-            this(parts, List.of(), -1, false, null, false, null, null);
+                       Part head, Part cls, HudColor border) {
+        Row(List<Part> parts, HudColor border) {
+            this(parts, List.of(), -1, false, null, false, null, null, border);
         }
+    }
+
+    private boolean leaderStar() {
+        return leaderStyle.is(LEADER_STAR) || leaderStyle.is(LEADER_BOTH);
+    }
+
+    /** Icon border: golden for the leader (Leader Style), purple for members with the summon permission, else null. */
+    private HudColor border(boolean leader, boolean canSummon) {
+        if (leader && (leaderStyle.is(LEADER_BORDER) || leaderStyle.is(LEADER_BOTH))) return leaderBorderColor;
+        if (!leader && canSummon && summonBorder.get()) return summonBorderColor;
+        return null;
     }
 
     private boolean showHead() {
@@ -223,7 +243,8 @@ public final class PartyHud extends HudModule {
             // HeadStatusCache batches unknown members into one /status-bulk request
             HeadStatusCache.get(m.uuid()).ifPresent(st -> loc.add(0, statusTitle(st)));
         }
-        return assemble(off, leader, m.name(), head, cls, mode, level, frac, hpText, loc);
+        return assemble(off, leader, border(leader, m.can(PartyClient.PERM_SUMMON)), m.name(), head, cls, mode,
+                level, frac, hpText, loc);
     }
 
     /** The boss's icon when Boss Icons is on and it has one, else the cut name. */
@@ -251,7 +272,7 @@ public final class PartyHud extends HudModule {
     }
 
     /** Builds a row in the current layout from its pieces (shared by real rows and the editor placeholder). */
-    private Row assemble(boolean off, boolean leader, String name, Part head, Part cls, Part mode, int level,
+    private Row assemble(boolean off, boolean leader, HudColor border, String name, Part head, Part cls, Part mode, int level,
                          double frac, String hpText, List<Part> loc) {
         boolean low = frac >= 0 && frac * 100 < lowHp.get();
         List<Part> top = new ArrayList<>(8);
@@ -268,10 +289,10 @@ public final class PartyHud extends HudModule {
                 top.add(Part.text(cut(name, maxName.getInt()), nameColor, off));
             }
             List<Part> right = new ArrayList<>(joined(loc, false, off));
-            if (leader && showLeader.get()) right.add(Part.text(right.isEmpty() ? "★" : " ★", leaderColor, off));
-            return new Row(top, right, off ? -1 : frac, low, hpText, off, head, cls);
+            if (leader && leaderStar()) right.add(Part.text(right.isEmpty() ? "★" : " ★", leaderColor, off));
+            return new Row(top, right, off ? -1 : frac, low, hpText, off, head, cls, border);
         }
-        if (leader && showLeader.get()) top.add(Part.text(showNames.get() ? "★ " : "★", leaderColor, off));
+        if (leader && leaderStar()) top.add(Part.text(showNames.get() ? "★ " : "★", leaderColor, off));
         if (showNames.get()) top.add(Part.text(cut(name, maxName.getInt()), nameColor, off));
         if (showLevel.get() && level > 0) {
             top.add(Part.text(top.isEmpty() ? "" : " ", levelColor, off));
@@ -286,7 +307,7 @@ public final class PartyHud extends HudModule {
         }
         boolean hasText = top.stream().anyMatch(pt -> pt.text() != null);
         top.addAll(joined(info, hasText, off));
-        return new Row(top);
+        return new Row(top, head != null || cls != null ? border : null);
     }
 
     /** The level number in the damage scale colour (50+ green, …), or the Level colour below 50. */
@@ -299,7 +320,8 @@ public final class PartyHud extends HudModule {
     private List<Part> joined(List<Part> parts, boolean lead, boolean off) {
         List<Part> out = new ArrayList<>(parts.size() * 2);
         for (int i = 0; i < parts.size(); i++) {
-            if (i > 0 || lead) out.add(Part.text(i == 0 ? "  " : " · ", separatorColor, off));
+            boolean icon = parts.get(i).glyph() != null || (i > 0 && parts.get(i - 1).glyph() != null);
+            if (i > 0 || lead) out.add(Part.text(i == 0 ? "  " : icon ? " " : " · ", separatorColor, off));
             out.add(parts.get(i));
         }
         return out;
@@ -312,11 +334,11 @@ public final class PartyHud extends HudModule {
     private List<Row> placeholder() {
         Part head = showHead() || icon.is(ICON_CLASS) ? new Part(null, null, false, null, null, null) : null;
         return List.of(
-                assemble(false, true, "Leader", head, null, null, 64, 1840 / 2100.0, "1840/2100",
+                assemble(false, true, border(true, true), "Leader", head, null, null, 64, 1840 / 2100.0, "1840/2100",
                         List.of(Part.text("#3 Luna Kills", statusTitleColor, false),
                                 Part.text("24m", distanceColor, false),
                                 area("Astaroth", TelosData.BOSSES.get().realm("Astaroth"), bossColor))),
-                assemble(false, false, "Member", head, null, null, 37, 310 / 1500.0, "310/1500",
+                assemble(false, false, border(false, true), "Member", head, null, null, 37, 310 / 1500.0, "310/1500",
                         List.of(area("Goblin Lair", dungeonIcon("Goblin Lair"), dungeonColor))));
     }
 
@@ -326,8 +348,8 @@ public final class PartyHud extends HudModule {
         if (p.text() != null) return r.textWidth(p.text());
         if (p.glyph() != null) return switch (p.glyph()) {
             case HudIcon.Glyph g -> r.runsWidth(List.of(new TextRun(g.text(), 0, g.font()))) + 2;
-            case HudIcon.Texture t -> Math.round(t.regionW() * (float) iconSize(r) / t.regionH()) + 1;
-            case HudIcon.Item i -> iconSize(r) + 2;
+            case HudIcon.Texture t -> iconSize(r) + 1;
+            case HudIcon.Item i -> iconSize(r) + 1;
         };
         return ICON + 2;
     }
@@ -417,7 +439,11 @@ public final class PartyHud extends HudModule {
             int rh = rowHeight(r, row);
             int x = alignRight && !compact() ? width - rowWidth(r, row) : 0;
             if (compact()) drawCompact(r, row, x, y, rh, width - avatarWidth(r, row));
-            else drawLine(r, row.parts(), x, y, rh);
+            else {
+                drawLine(r, row.parts(), x, y, rh);
+                // classic: the head / class icon is the row's first part
+                if (row.border() != null) r.outline(x - 1, y + (rh - ICON) / 2 - 1, ICON + 2, ICON + 2, row.border().get());
+            }
             y += rh + gap;
         }
     }
@@ -435,7 +461,7 @@ public final class PartyHud extends HudModule {
         int tint = row.offline() ? 0x80FFFFFF : 0xFFFFFFFF;
         if (row.head() != null || row.cls() != null) {
             r.rect(x, y, rh, rh, hpBackColor.get());
-            r.outline(x, y, rh, rh, hpBorderColor.get());
+            r.outline(x, y, rh, rh, (row.border() != null ? row.border() : hpBorderColor).get());
             int in = rh - 2;
             Part h = row.head();
             if (h != null && h.headSkin() != null) {
@@ -487,8 +513,14 @@ public final class PartyHud extends HudModule {
             int gy = y + (rh - r.fontHeight()) / 2;
             switch (p.glyph()) {
                 case HudIcon.Glyph g -> r.glyph(g, x, gy + 1, tint);
-                case HudIcon.Texture t -> r.texture(t.path(), x, y + (rh - iconSize(r)) / 2, partWidth(r, p) - 1,
-                        iconSize(r), t.u(), t.v(), t.regionW(), t.regionH(), t.width(), t.height(), tint);
+                case HudIcon.Texture t -> {
+                    // fit into the same square box as every other icon (aspect kept, centred)
+                    int s = iconSize(r);
+                    float k = (float) s / Math.max(t.regionW(), t.regionH());
+                    int dw = Math.max(1, Math.round(t.regionW() * k)), dh = Math.max(1, Math.round(t.regionH() * k));
+                    r.texture(t.path(), x + (s - dw) / 2, y + (rh - dh) / 2, dw, dh,
+                            t.u(), t.v(), t.regionW(), t.regionH(), t.width(), t.height(), tint);
+                }
                 case HudIcon.Item i -> r.itemModel(i.model(), x, y + (rh - iconSize(r)) / 2, iconSize(r));
             }
         } else {

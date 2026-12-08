@@ -455,6 +455,13 @@ public final class WorldLabelAdapter {
         return component(l);
     }
 
+    /** The label's text width in blocks, as the world draws it (0 when no client font yet). */
+    public static double widthBlocks(Label l) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.font == null) return 0;
+        return mc.font.width(component(l)) * l.height() / GLYPH_PX;
+    }
+
     private static Component component(Label l) {
         if (l.style() == BadgeText.Style.PLAIN) {
             Style style = Style.EMPTY.withBold(l.bold()).withUnderlined(l.underline());

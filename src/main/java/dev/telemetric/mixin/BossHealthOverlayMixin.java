@@ -31,17 +31,22 @@ public abstract class BossHealthOverlayMixin {
     @Unique private float telemetric$scale = 1f;
     @Unique private float telemetric$shift;
     @Unique private int telemetric$barY;
+    /** Custom Boss Bar → Hide Vanilla Bar: the current bar (and its title) is skipped and its slot closed. */
+    @Unique private boolean telemetric$hidden;
 
     @Inject(method = "extractRenderState", at = @At("HEAD"))
     private void telemetric$resetScale(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         telemetric$scale = 1f;
         telemetric$shift = 0f;
+        telemetric$hidden = false;
     }
 
     @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/components/BossHealthOverlay;extractBar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/BossEvent;)V"))
     private void telemetric$scaleBar(BossHealthOverlay self, GuiGraphicsExtractor graphics, int x, int y, BossEvent event,
                                      Operation<Void> original) {
+        telemetric$hidden = BossBarAdapter.hiddenFor(event.getName());
+        if (telemetric$hidden) return;
         telemetric$scale = BossBarAdapter.scaleFor(event.getName());
         telemetric$barY = y;
         if (telemetric$scale == 1f && telemetric$shift == 0f) {
@@ -57,6 +62,11 @@ public abstract class BossHealthOverlayMixin {
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;III)V"))
     private void telemetric$scaleTitle(GuiGraphicsExtractor graphics, Font font, Component text, int x, int y, int color,
                                        Operation<Void> original) {
+        if (telemetric$hidden) {
+            telemetric$hidden = false;
+            telemetric$shift += SLOT;
+            return;
+        }
         if (telemetric$scale == 1f && telemetric$shift == 0f) {
             original.call(graphics, font, text, x, y, color);
             return;

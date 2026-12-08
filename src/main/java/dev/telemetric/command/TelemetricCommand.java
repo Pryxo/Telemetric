@@ -39,6 +39,7 @@ import java.util.function.Consumer;
  *   <li>{@code /telemetric status refresh} loads the status list again (it's loaded once on start).</li>
  *   <li>{@code /telemetric pity <boss|dungeon>}: chance, pity and shiny pity of each drop, see {@link PityCommand}.</li>
  *   <li>{@code /telemetric party …}: parties, see {@link PartyCommand}.</li>
+ *   <li>{@code /telemetric wp …}: Dungeon Waypoints, see {@link WaypointCommand}.</li>
  * </ul>
  */
 public final class TelemetricCommand {
@@ -69,6 +70,7 @@ public final class TelemetricCommand {
         PityCommand.register(ROOT);
         PartyCommand.register(ROOT);
         PartyCommand.registerShortcuts();
+        WaypointCommand.register(ROOT);
         ClientCommandAdapter.alias(ROOT, ALIAS);
     }
 
@@ -91,6 +93,7 @@ public final class TelemetricCommand {
         reply.accept(line("/tm pity <boss>", "Pity, drop and shiny chances of a boss or dungeon"));
         statusLines(reply);
         reply.accept(line("/tm party help", "Party commands (invite, summon, …)"));
+        reply.accept(line("/tm wp", "Dungeon Waypoints commands (add, corner, list, …)"));
     }
 
     private static void openGui(Consumer<String> reply) {

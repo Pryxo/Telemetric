@@ -47,7 +47,8 @@ public final class BossStageTrackerModule extends Module {
 
     static final String REST_HP = "Rest HP", PERCENT_HP = "% HP", CURRENT_MAX = "Current / Max";
     private static final String[] STYLES = {"Pill", "Ribbon", "Text"};
-    private static final String LINK_NONE = "None", LINK_ABOVE = "Above", LINK_BELOW = "Below";
+    private static final String LINK_NONE = "None", LINK_ABOVE = "Above", LINK_BELOW = "Below",
+            LINK_BESIDE = "Beside";
 
     /** The look settings one label line has: a section of its own in the Settings window. */
     private final class LineStyle {
@@ -68,8 +69,9 @@ public final class BossStageTrackerModule extends Module {
                   double defaultSize, String defaultText) {
             this.head = head;
             link = add(g.child(new ModeSetting(prefix + " Link",
-                    "Link with the line above or below: use its look settings and share one background with it (no gap)",
-                    LINK_NONE, LINK_NONE, LINK_ABOVE, LINK_BELOW).withLabel("Link")));
+                    "Above / Below: use that line's look settings and share one background with it (no gap). "
+                            + "Beside: sit to the right of the line above, in the same row (keeps its own look)",
+                    LINK_NONE, LINK_NONE, LINK_ABOVE, LINK_BELOW, LINK_BESIDE).withLabel("Link")));
             text = defaultText == null ? null : add(g.child(new TextSetting(prefix + " Text",
                     "What the line shows: <value> is the number, anywhere in the text (e.g. \"Max <value>\"). Empty = default",
                     defaultText, 48).withLabel("Text")));
@@ -467,7 +469,8 @@ public final class BossStageTrackerModule extends Module {
     private void link(List<Row> rows) {
         int group = 0;
         for (int i = 0; i < rows.size(); i++) {
-            boolean joined = i > 0 && (rows.get(i - 1).look().link.is(LINK_BELOW) || rows.get(i).look().link.is(LINK_ABOVE));
+            boolean joined = i > 0 && !rows.get(i).look().link.is(LINK_BESIDE)
+                    && (rows.get(i - 1).look().link.is(LINK_BELOW) || rows.get(i).look().link.is(LINK_ABOVE));
             if (!joined) group++;
             Row r = rows.get(i);
             rows.set(i, new Row(r.text(), r.look(), r.color(), r.head(), group));
@@ -496,24 +499,69 @@ public final class BossStageTrackerModule extends Module {
      * linked rows sit {@link #linkedSpacing} apart and share one background (group {@code groupBase} + row group).
      */
     private List<WorldLabelAdapter.Label> stack(List<Row> rows, double x, double y, double z, boolean walls, int groupBase) {
+        // visual lines top-down: a row whose own Link is Beside joins the line of the row above it
+        List<int[]> lines = new ArrayList<>();
+        for (int r = 0; r < rows.size(); r++) {
+            LineStyle own = ownLook(rows.get(r).head());
+            if (r > 0 && own != null && own.link.is(LINK_BESIDE)) {
+                int[] prev = lines.getLast();
+                prev[1] = r;
+            } else {
+                lines.add(new int[] {r, r});
+            }
+        }
         List<WorldLabelAdapter.Label> out = new ArrayList<>(rows.size());
-        for (int r = rows.size() - 1; r >= 0; r--) {
-            Row row = rows.get(r);
-            LineStyle l = row.look();
-            boolean plain = l.font() == BadgeText.Style.PLAIN;
-            boolean linkBelow = r + 1 < rows.size() && rows.get(r + 1).group() == row.group();
-            boolean linkAbove = r > 0 && rows.get(r - 1).group() == row.group();
-            double size = l.size.get(), padBlocks = l.pad() * size / 8.0;
+        for (int li = lines.size() - 1; li >= 0; li--) {
+            int first = lines.get(li)[0], last = lines.get(li)[1];
+            boolean single = first == last;
+            Row head = rows.get(first);
+            // vertical background sharing only between single-row lines
+            boolean linkBelow = single && li + 1 < lines.size() && lines.get(li + 1)[0] == lines.get(li + 1)[1]
+                    && rows.get(first + 1).group() == head.group();
+            boolean linkAbove = single && li > 0 && lines.get(li - 1)[0] == lines.get(li - 1)[1]
+                    && rows.get(first - 1).group() == head.group();
+            double size = 0, padBlocks = 0;
+            for (int r = first; r <= last; r++) {
+                LineStyle l = rows.get(r).look();
+                size = Math.max(size, l.size.get());
+                padBlocks = Math.max(padBlocks, l.pad() * l.size.get() / 8.0);
+            }
             if (!linkBelow) y += padBlocks;
-            WorldLabelAdapter.Label label = new WorldLabelAdapter.Label(x, y, z, row.text(), l.font(), size,
-                    l.faded(row.color().at(0)), walls, l.shadow.get(), plain && l.bold.get(), plain && l.underline.get())
-                    .look(l.shadow.get(), l.outline.get())
-                    .withBackground(l.bgArgb(), l.accentArgb(), l.pad())
-                    .withRamps(new WorldLabelAdapter.Ramps(row.color().map(l::faded), l.bgRamp(), l.accentRamp()));
-            out.add(linkBelow || linkAbove ? label.inBgGroup(groupBase + row.group()) : label);
+            List<WorldLabelAdapter.Label> line = new ArrayList<>();
+            for (int r = first; r <= last; r++) line.add(label(rows.get(r), x, y, z, walls));
+            if (!single) {
+                double gap = 2 * padBlocks + size * 0.3, total = gap * (line.size() - 1);
+                double[] w = new double[line.size()];
+                for (int j = 0; j < w.length; j++) total += w[j] = WorldLabelAdapter.widthBlocks(line.get(j));
+                double at = -total / 2;
+                for (int j = 0; j < w.length; j++) {
+                    line.set(j, line.get(j).aligned(at + w[j] / 2, 0.5f));
+                    at += w[j] + gap;
+                }
+            }
+            for (int j = line.size() - 1; j >= 0; j--) {
+                WorldLabelAdapter.Label label = line.get(j);
+                out.add(linkBelow || linkAbove ? label.inBgGroup(groupBase + head.group()) : label);
+            }
             y += linkAbove ? size * (1 + linkedSpacing.get()) : size * (1 + spacing.get()) + padBlocks;
         }
         return out;
+    }
+
+    private WorldLabelAdapter.Label label(Row row, double x, double y, double z, boolean walls) {
+        LineStyle l = row.look();
+        boolean plain = l.font() == BadgeText.Style.PLAIN;
+        return new WorldLabelAdapter.Label(x, y, z, row.text(), l.font(), l.size.get(),
+                l.faded(row.color().at(0)), walls, l.shadow.get(), plain && l.bold.get(), plain && l.underline.get())
+                .look(l.shadow.get(), l.outline.get())
+                .withBackground(l.bgArgb(), l.accentArgb(), l.pad())
+                .withRamps(new WorldLabelAdapter.Ramps(row.color().map(l::faded), l.bgRamp(), l.accentRamp()));
+    }
+
+    /** The line's own look settings (before linking), or null. */
+    private LineStyle ownLook(Setting<?> head) {
+        for (LineStyle s : allStyles()) if (s.head == head) return s;
+        return null;
     }
 
     /** Copies the old shared "DPS …" look into the per-stat lines. */
@@ -704,7 +752,7 @@ public final class BossStageTrackerModule extends Module {
                 double k = v.scale() * l.height() / 8.0; // GUI px per label px
                 double[] a = v.project(0, l.y(), 0);
                 int lw = r.worldLabelWidth(l);
-                double left = a[0] - lw * k / 2, top = a[1] - 8 * k;
+                double left = a[0] + l.sideOffset() * v.scale() - lw * k * l.align(), top = a[1] - 8 * k;
                 int pad = l.hasBackground() && l.bgGroup() == 0 ? l.bgPad() : 0;
                 rects.add(new double[] {left - pad * k, top - pad * k, left + (lw + pad) * k, a[1] + pad * k});
                 Setting<?> head = i < heads.size() ? heads.get(i) : null;
