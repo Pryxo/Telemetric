@@ -86,7 +86,7 @@ public class ChatModule extends Module implements ChatView {
             "Emoji icon at the right end of the chat box: opens a picker with every Telos emoji (search, favorites)", true));
     /** Hidden: favorite emoji codes, space-separated, in the order they were added. */
     private final TextSetting emojiFavorites = add(new TextSetting("Emoji Favorites", "", "", 4000)
-            .filter(c -> c > 32 && c != 127).visibleWhen(() -> false));
+            .filter(c -> c >= 32 && c != 127).visibleWhen(() -> false)); // keep ' ': it is the separator
     /** Hidden: collapsed Emoji Picker sections, '|'-separated. */
     private final TextSetting emojiCollapsed = add(new TextSetting("Emoji Collapsed", "", "", 1000)
             .visibleWhen(() -> false));
