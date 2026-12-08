@@ -37,7 +37,7 @@ public final class DungeonInfoHud extends LinesHudModule {
     private boolean acquired;
 
     public DungeonInfoHud() {
-        super("Dungeon Info", "Clear mobs, objective, treasure chests and players of the current dungeon", Category.COMBAT, 0.0, 0.45, false);
+        super("Dungeon Info", "Clear mobs, objective, treasure chests and players of the current dungeon", Category.WORLD, 0.0, 0.45, false);
     }
 
     @Override

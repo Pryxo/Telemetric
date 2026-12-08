@@ -1,6 +1,5 @@
 package dev.telemetric.module.impl.combat;
 
-import dev.telemetric.data.TelosData;
 import dev.telemetric.hud.HudColor;
 import dev.telemetric.hud.HudModule;
 import dev.telemetric.module.Category;
@@ -10,6 +9,7 @@ import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.setting.impl.ColorSetting;
 import dev.telemetric.setting.impl.GroupToggleSetting;
+import dev.telemetric.setting.impl.MultiChoiceSetting;
 import dev.telemetric.setting.impl.NumberSetting;
 import dev.telemetric.setting.impl.TextSetting;
 import dev.telemetric.ui.render.Render2D;
@@ -17,43 +17,41 @@ import dev.telemetric.ui.theme.Theme;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Boss Reminders: the party's own calls at a boss HP you choose (default AMBUSH at 65 %, DEATHMARK at 40 %), shown
- * as a big title once per fight. Unlike phases these aren't the boss's script, so each is a setting. By default only
- * in the long endgame fights ({@code bossFights.json → reminderBosses}).
- */
-public final class BossRemindersHud extends HudModule {
+/** Ambush / Deathmark: a big title once per fight when a picked boss drops to the HP you set. */
+public final class AmbushDeathmarkHud extends HudModule {
+
+    private static final List<String> BOSSES = List.of("Asmodeus", "Seraphim", "True Seraph", "Valerion", "Nebula",
+            "Ophanim", "True Ophan", "Cherubim", "Sylvaris", "Voided Omnipotent", "Raphael");
 
     /** A call that comes up this far below its HP the first time a bar is seen (joined mid-fight) is skipped. */
     private static final float LATE_JOIN = 5f;
 
-    /** One reminder: toggle, HP, text, colour. */
     private final class Call {
         final GroupToggleSetting on;
         final NumberSetting at;
         final TextSetting text;
         final ColorSetting color;
 
-        Call(String name, boolean enabled, double defaultAt, String defaultText, int defaultColor) {
-            on = add(new GroupToggleSetting(name, "Call " + name + " at a boss HP", enabled));
+        Call(String name, double defaultAt, int defaultColor) {
+            on = add(new GroupToggleSetting(name, "Call " + name + " at a boss HP", true));
             at = add(on.child(new NumberSetting(name + " At", "Boss HP to call it at", defaultAt, 1, 99, 1)
                     .withSuffix("%").withLabel("At")));
-            text = add(on.child(new TextSetting(name + " Text", "The title text", defaultText, 32).withLabel("Text")));
+            text = add(on.child(new TextSetting(name + " Text", "The title text", name.toUpperCase(), 32).withLabel("Text")));
             color = add(on.child(new ColorSetting(name + " Color", "The title colour", defaultColor).withLabel("Color")));
         }
     }
 
-    private final BooleanSetting endgameOnly = add(new BooleanSetting("Endgame Bosses Only",
-            "Only the long dungeon fights (Seraphim, Ophanim, Cherubim, Raphael …); off = every known boss", true));
-    private final Call ambush = new Call("Ambush", true, 65, "AMBUSH", 0xFF4DA3FF);
-    private final Call deathmark = new Call("Deathmark", true, 40, "DEATHMARK", 0xFFB57BFF);
-    private final Call custom = new Call("Custom", false, 20, "BURST", 0xFFFFD84D);
-    private final List<Call> calls = List.of(ambush, deathmark, custom);
+    private final MultiChoiceSetting bosses = add(new MultiChoiceSetting("Bosses", "Bosses the calls fire for",
+            () -> BOSSES, new LinkedHashSet<>(BOSSES)));
+    private final Call ambush = new Call("Ambush", 65, 0xFF4DA3FF);
+    private final Call deathmark = new Call("Deathmark", 40, 0xFFB57BFF);
+    private final List<Call> calls = List.of(ambush, deathmark);
 
     private final NumberSetting showTime = add(new NumberSetting("Show Time", "How long a title stays", 2, 0.5, 6, 0.5)
             .withSuffix("s"));
@@ -62,8 +60,7 @@ public final class BossRemindersHud extends HudModule {
     private final BooleanSetting showSubtitle = add(new BooleanSetting("Show Subtitle", "Boss name and HP under the title",
             true));
     private final BooleanSetting flashing = add(new BooleanSetting("Flashing", "Flash the title text", false));
-    private final SoundCue sound = addBundle(new SoundCue("Reminder Sound", "when a reminder is called",
-            "block.note_block.chime"));
+    private final SoundCue sound = addBundle(new SoundCue("Call Sound", "when a call is shown", "block.note_block.chime"));
 
     private final HudColor subtitleColor;
     private final AlertText alert = new AlertText();
@@ -75,19 +72,19 @@ public final class BossRemindersHud extends HudModule {
         float pct = -1;
     }
 
-    public BossRemindersHud() {
-        super("Boss Reminders", "Big titles at boss HP you choose (Ambush, Deathmark …)", Category.COMBAT,
+    public AmbushDeathmarkHud() {
+        super("Ambush/Deathmark", "Big Ambush / Deathmark titles at the boss HP you choose", Category.COMBAT,
                 0.5, 0.20, false);
         addFrameSettings(false);
         subtitleColor = paletteColor("Subtitle", "The line under the title", Theme::text);
-        add(new ActionSetting("Test", "Show a sample reminder", () -> show(ambush, "Cherubim", 65)));
+        add(new ActionSetting("Test", "Show a sample call", () -> show(ambush, "Cherubim", 65)));
     }
 
     @Override
     public void onTick() {
         Set<UUID> live = new HashSet<>();
         for (BossPhases.Fight f : BossPhases.all()) {
-            if (endgameOnly.get() && !TelosData.BOSS_FIGHTS.get().remindersFor(f.boss())) continue;
+            if (!bosses.contains(f.boss())) continue;
             UUID id = f.bar().id();
             live.add(id);
             float pct = f.percent();
@@ -95,8 +92,7 @@ public final class BossRemindersHud extends HudModule {
             if (s == null) {
                 s = new Seen();
                 seen.put(id, s);
-                // joined mid-fight: calls well behind us aren't news any more
-                for (Call c : calls) if (pct < c.at.get() - LATE_JOIN) s.called.add(c);
+                for (Call c : calls) if (pct < c.at.get() - LATE_JOIN) s.called.add(c); // joined mid-fight
             } else if (pct > s.pct + 5) {
                 s.called.clear(); // the bar went back up: a fresh boss
             }
@@ -105,7 +101,7 @@ public final class BossRemindersHud extends HudModule {
             for (Call c : calls) {
                 if (!c.on.get() || s.called.contains(c) || pct > c.at.get()) continue;
                 s.called.add(c);
-                if (fire == null || c.at.get() < fire.at.get()) fire = c; // two at once: the lower one is the news
+                if (fire == null || c.at.get() < fire.at.get()) fire = c; // both at once: the lower one is the news
             }
             if (fire != null) {
                 show(fire, f.boss(), Math.round(pct));

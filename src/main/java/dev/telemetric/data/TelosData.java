@@ -283,7 +283,7 @@ public final class TelosData {
     /** {@code callouts.json}: boss and portal call-out data (Callouts). */
     public static final SharedFile<CalloutTable> CALLOUTS = SharedData.file(DIR + "callouts.json", CalloutTable::parse, CalloutTable.EMPTY);
 
-    /** {@code bossFights.json}: Boss Reminders bosses and Phase Announcer boss shouts. */
+    /** {@code bossFights.json}: Phase Announcer boss shouts. */
     public static final SharedFile<BossFightTable> BOSS_FIGHTS =
             SharedData.file(DIR + "bossFights.json", BossFightTable::parse, BossFightTable.EMPTY);
 

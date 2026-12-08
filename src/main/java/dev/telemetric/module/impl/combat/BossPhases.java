@@ -10,7 +10,7 @@ import java.util.Locale;
 
 /**
  * The boss fights on screen, read from the known boss bars and the phase table ({@code callouts.json → phases}).
- * Shared by Boss Phase Tracker, Phase Announcer, Boss Reminders and Custom Boss Bar.
+ * Shared by Boss Phase Tracker, Phase Announcer, Ambush/Deathmark and Custom Boss Bar.
  *
  * <p>A stage {@code {from: 61, name: "Walls"}} lasts while HP ≥ 61 %; the next one starts below its {@code from},
  * which is shown as "at 60 %" ({@link Fight#nextAt()}).

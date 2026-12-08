@@ -105,11 +105,11 @@ public final class ModuleManager {
         register(new AssassinStacksHud());
         register(new LowHealthWarningHud());
         register(new dev.telemetric.module.impl.combat.HpPotsHud());
-        // boss fights: phases from callouts.json, shouts / reminder bosses from bossFights.json
+        // boss fights: phases from callouts.json, shouts from bossFights.json
         register(new dev.telemetric.module.impl.combat.CustomBossBarHud());
         register(new dev.telemetric.module.impl.combat.BossPhaseTrackerHud());
         register(new dev.telemetric.module.impl.combat.PhaseAnnouncerHud());
-        register(new dev.telemetric.module.impl.combat.BossRemindersHud());
+        register(new dev.telemetric.module.impl.combat.AmbushDeathmarkHud());
         register(new HealIndicatorModule());
         register(new AutoClickerModule());
 
@@ -159,8 +159,8 @@ public final class ModuleManager {
         register(new dev.telemetric.module.impl.test.TraitEditorModule());
 
         // HUD elements (drawn in-game; layout edited through Misc → HUD → Edit HUD). Most sit in Stats;
-        // Watermark → World, Dungeon Info → Combat,
-        // Pity Counter → Inventory.
+        // Watermark → Misc, Dungeon Info → World, Boss Stage HUD → Combat,
+        // Pity Counter → UI + Tracking.
         WatermarkHud watermark = register(new WatermarkHud());
         register(watermark.connectionHud()); // hidden HUD element, toggled by Watermark → Show Connection
         PerformanceHud performance = register(new PerformanceHud());

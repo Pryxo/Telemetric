@@ -200,7 +200,7 @@ public final class HealIndicatorModule extends Module {
 
     public HealIndicatorModule() {
         super("Heal Indicator", "Marks hurt players around you with a health symbol (red cross by default)",
-                Category.COMBAT);
+                Category.SOCIAL);
         WorldRenderAdapter.addDrawer(this::draw);
         WorldLabelAdapter.addSource(pt -> isEnabled() ? List.copyOf(frameLabels) : List.of());
     }

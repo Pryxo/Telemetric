@@ -31,7 +31,7 @@ public final class AutoClickerModule extends Module {
             "Also spam right click (use item) every tick while the use key is held - no checks", false));
 
     public AutoClickerModule() {
-        super("Auto Clicker", "Hold attack to keep attacking (one swing per tick)", Category.COMBAT);
+        super("Auto Clicker", "Hold attack to keep attacking (one swing per tick)", Category.PLAYER);
         swapResetsPrimed.visibleWhen(waitForPrimed::get);
         primedDelay.visibleWhen(waitForPrimed::get);
     }

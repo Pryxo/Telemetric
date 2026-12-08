@@ -7,7 +7,7 @@ import dev.telemetric.ui.render.ColorUtil;
 import dev.telemetric.ui.render.Render2D;
 
 /**
- * A title-style alert for HUD elements (Phase Announcer, Boss Reminders): a big title with an optional subtitle
+ * A title-style alert for HUD elements (Phase Announcer, Ambush/Deathmark): a big title with an optional subtitle
  * under it, centred in the element. It pops in ({@code Durations.STANDARD}, slight overshoot), holds, and fades out
  * ({@code Durations.SCREEN}). Time-based; a new {@link #show} restarts it.
  */

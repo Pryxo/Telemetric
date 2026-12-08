@@ -65,7 +65,7 @@ public final class BossTrackerModule extends LinesHudModule {
 
     public BossTrackerModule() {
         super("Boss Tracker", "Realm bosses on the HUD: alive, fought by, portal timer (waypoints: World → Waypoints)",
-                Category.COMBAT, 0.0, 0.30, false);
+                Category.WORLD, 0.0, 0.30, false);
         addUseServerColor();
     }
 

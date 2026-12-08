@@ -45,7 +45,7 @@ public final class HpPotsHud extends HudModule {
     private long seenAt, usedAt = -1;
 
     public HpPotsHud() {
-        super("HP Pots", "Your healing pots left, read from the Telos HUD", Category.COMBAT, 0.5, 0.86, false);
+        super("HP Pots", "Your healing pots left, read from the Telos HUD", Category.PLAYER, 0.5, 0.86, false);
         addFrameSettings(false);
         labelColor = paletteColor("Label", "The label text", Theme::textMuted);
         countColor = paletteColor("Count", "The 3/5 count", Theme::text);

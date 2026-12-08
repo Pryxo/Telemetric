@@ -21,7 +21,7 @@ public final class HideHudModule extends Module {
 
     public HideHudModule() {
         super("Hide HUD", "Hides Telemetric's HUD elements in chosen situations, like the black screen after a boss kill",
-                Category.WORLD);
+                Category.INVENTORY);
         syncOn(() -> HudHideAdapter.setHideDuring(
                         isEnabled() && blackScreen.get(),
                         isEnabled() && whiteScreen.get(),

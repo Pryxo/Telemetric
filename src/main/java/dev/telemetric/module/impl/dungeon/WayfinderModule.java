@@ -204,7 +204,7 @@ public final class WayfinderModule extends Module {
     private Point prevPlayer;
 
     public WayfinderModule() {
-        super("Wayfinder", "Shows the shortest way to treasure rooms, clear mobs and the boss drop", Category.COMBAT);
+        super("Wayfinder", "Shows the shortest way to treasure rooms, clear mobs and the boss drop", Category.WORLD);
         WorldRenderAdapter.addDrawer(this::draw);
     }
 
