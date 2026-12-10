@@ -66,6 +66,12 @@ public final class TelemetricServer {
     private static boolean connecting, watching;
     /** Account the open socket said {@code hello} as. */
     private static volatile String helloUuid;
+    /**
+     * The server's resume token from the last verified {@code welcome}, and the account it belongs to. Sent in the next
+     * sockets' {@code hello}, so a reconnect after a lag spike stays verified even when the Mojang join fails (Mojang
+     * slow or rate limited, access token expired after a day). Memory only; touched only on {@link #EXEC}.
+     */
+    private static String resumeToken, resumeUuid;
     /** Sends on one socket must not overlap (the JDK refuses a send while the last one is pending), so they chain. */
     private static final Object SEND_LOCK = new Object();
     private static CompletableFuture<?> lastSend = CompletableFuture.completedFuture(null);
@@ -221,7 +227,8 @@ public final class TelemetricServer {
     private static void sendHello(WebSocket ws, Listener listener, String serverId) {
         if (listener.helloSent) return;
         listener.helloSent = true;
-        ws.sendText(hello(listener.uuid, listener.name, serverId), true);
+        String resume = listener.uuid.equals(resumeUuid) ? resumeToken : null;
+        ws.sendText(hello(listener.uuid, listener.name, serverId, resume), true);
     }
 
     /**
@@ -253,7 +260,7 @@ public final class TelemetricServer {
         }
     }
 
-    private static String hello(String uuid, String name, String serverId) {
+    private static String hello(String uuid, String name, String serverId, String resume) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "hello");
         o.addProperty("protocol", PROTOCOL);
@@ -263,6 +270,7 @@ public final class TelemetricServer {
         if (version.length() > 32) version = version.substring(0, 32);
         o.addProperty("mod_version", version);
         if (serverId != null) o.addProperty("server_id", serverId);
+        if (resume != null) o.addProperty("resume", resume);
         com.google.gson.JsonArray features = new com.google.gson.JsonArray();
         features.add("party");
         features.add("presence"); // PartyClient sends PRESENCE: online in a party = on Telos
@@ -326,6 +334,14 @@ public final class TelemetricServer {
             if (type.equals("welcome")) {
                 welcomed = true;
                 verified = o.has("verified") && o.get("verified").getAsBoolean();
+                String resume = verified && o.has("resume") ? o.get("resume").getAsString() : null;
+                boolean validResume = resume != null && !resume.isEmpty() && resume.length() <= 128
+                        && resume.chars().allMatch(c -> c < 128 && Character.isLetterOrDigit(c));
+                String uuid = listener.uuid;
+                EXEC.execute(() -> { // unverified (e.g. the server restarted): the old token is gone there too
+                    resumeToken = validResume ? resume : null;
+                    resumeUuid = validResume ? uuid : null;
+                });
                 if (o.has("interval_secs")) intervalSecs = Math.max(1, o.get("interval_secs").getAsInt());
                 boolean party = false, drops = false;
                 if (o.has("features") && o.get("features").isJsonArray()) {

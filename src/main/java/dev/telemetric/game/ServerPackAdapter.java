@@ -261,9 +261,10 @@ public final class ServerPackAdapter {
             for (Iterator<Map.Entry<Object, Long>> it = deferredPops.entrySet().iterator(); it.hasNext(); ) {
                 Map.Entry<Object, Long> e = it.next();
                 if (now - e.getValue() < POP_GRACE_MS) continue;
+                Object key = e.getKey(); // IdentityHashMap entries are invalid after it.remove()
                 it.remove();
                 try {
-                    Data.remove(e.getKey());
+                    Data.remove(key);
                     changed = true;
                 } catch (ReflectiveOperationException ex) {
                     Telemetric.LOGGER.warn("Server Pack Cache: pop failed", ex);

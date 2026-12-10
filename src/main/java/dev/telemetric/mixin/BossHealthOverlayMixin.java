@@ -92,6 +92,20 @@ public abstract class BossHealthOverlayMixin {
         telemetric$tint = 0;
     }
 
+    /** Clean Boss Bar → Phase Markers: 1 px ticks where the boss's later phases start; passed ones dimmer. */
+    @Unique
+    private static void telemetric$phaseTicks(GuiGraphicsExtractor graphics, int x, int y, BossEvent event) {
+        float[] marks = BossBarAdapter.phaseMarksFor(event.getName());
+        if (marks == null) return;
+        int color = BossBarAdapter.phaseMarkColor(), rgb = color & 0xFFFFFF;
+        float progress = event.getProgress();
+        for (float f : marks) {
+            int tx = x + Math.round(182 * f); // vanilla bar width
+            int alpha = progress < f ? 90 : 220;
+            graphics.fill(tx, y, tx + 1, y + 5, (alpha << 24) | rgb);
+        }
+    }
+
     /** The first inner call draws the background (left alone), the second the progress (tinted). */
     @WrapOperation(method = "extractBar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/BossEvent;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/BossHealthOverlay;extractBar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/BossEvent;I[Lnet/minecraft/resources/Identifier;[Lnet/minecraft/resources/Identifier;)V"))
@@ -102,6 +116,7 @@ public abstract class BossHealthOverlayMixin {
         if (telemetric$barTint != 0 && BossBarAdapter.cleanBar()) {
             // Clean Boss Bar: dark track (part 1) and a flat stage-colour fill (part 2), no sprite / notches
             if (width > 0) graphics.fill(x, y, x + width, y + 5, telemetric$part == 2 ? telemetric$barTint : CLEAN_BACK);
+            if (telemetric$part == 2) telemetric$phaseTicks(graphics, x, y, event);
             telemetric$tint = 0;
             return;
         }

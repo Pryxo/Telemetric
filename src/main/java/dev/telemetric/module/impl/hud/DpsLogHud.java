@@ -10,6 +10,7 @@ import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.setting.impl.GroupToggleSetting;
 import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
+import dev.telemetric.setting.impl.TextSetting;
 import dev.telemetric.ui.animation.Durations;
 import dev.telemetric.ui.animation.Easing;
 import dev.telemetric.ui.render.ColorUtil;
@@ -39,6 +40,9 @@ public final class DpsLogHud extends HudModule {
             8, 3, 20, 1));
     private final NumberSetting lifetime = add(new NumberSetting("Line Lifetime",
             "Seconds a hit stays in the log before it fades out", 10, 1, 60, 1).withSuffix("s"));
+    private final TextSetting minDamage = add(new TextSetting("Min Damage",
+            "Hits below this damage are not listed (empty or 0 = every hit; 1.5k / 2m work)", "0", 12)
+            .filter(c -> Character.isDigit(c) || c == '.' || "kKmM".indexOf(c) >= 0));
     private final GroupToggleSetting tierColors = add(new GroupToggleSetting("Damage Colors",
             "Colour hits by size: 50, 100, 150, 200, 300, 400, 500, 700, shiny at 1k. Right-click for your own colours per tier",
             true));
@@ -104,9 +108,20 @@ public final class DpsLogHud extends HudModule {
     public void onTick() {
         long now = now();
         for (DamageNumber n : DamageFeed.thisTick()) {
+            if (n.amount() < minDamage()) continue;
             entries.add(new Entry(n.amount(), now));
         }
         update(now);
+    }
+
+    /** Parses the Min Damage text ("2500", "1.5k", "2m"); anything unreadable counts as 0. */
+    private double minDamage() {
+        String t = minDamage.get().trim().toLowerCase();
+        if (t.isEmpty()) return 0;
+        double mult = 1;
+        if (t.endsWith("k")) { mult = 1e3; t = t.substring(0, t.length() - 1); }
+        else if (t.endsWith("m")) { mult = 1e6; t = t.substring(0, t.length() - 1); }
+        try { return Double.parseDouble(t) * mult; } catch (NumberFormatException e) { return 0; }
     }
 
     /** Starts the leave animation for expired or overflowing lines and drops the ones that finished leaving. */

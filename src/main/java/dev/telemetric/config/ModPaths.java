@@ -41,6 +41,8 @@ public final class ModPaths {
     public static final Path SERVER_PACKS = SAVED.resolve("server-packs.json");
     /** Party chat key pair (X25519, private key included): keep it private; deleting it makes a new one. */
     public static final Path PARTY_CHAT_KEY = SAVED.resolve("party-chat-key.txt");
+    /** Item Explorer: the item ids you marked as viewed (anything else in /realm item list is shown as new). */
+    public static final Path ITEM_VIEWED = SAVED.resolve("item-explorer-viewed.json");
 
     public static final Path CUSTOM = ROOT.resolve("custom");
     public static final Path BAGS = CUSTOM.resolve("bags");
@@ -69,6 +71,7 @@ public final class ModPaths {
             saved/             Things the mod records for you.
               stash.json       Stash Overlay contents.
               tracking/        Pity counters, lifetime loot (one file per account).
+              item-explorer-viewed.json  Item Explorer: items you marked as viewed.
             custom/            Your own files.
               bags/            Custom bag pictures.
               sound-editor/    Sound Editor: edits.json + files/ (your replacement sounds).

@@ -2,6 +2,8 @@ package dev.telemetric.module.impl.social;
 
 import dev.telemetric.api.HeadStatusApi;
 import dev.telemetric.api.HeadStatusCache;
+import dev.telemetric.hud.ColorCycle;
+import dev.telemetric.hud.StatusRankColors;
 import dev.telemetric.api.PartyClient;
 import dev.telemetric.data.TelosData;
 import dev.telemetric.api.PartyClient.Member;
@@ -111,7 +113,7 @@ public final class PartyHud extends HudModule {
         distanceColor = paletteColor("Distance", "Blocks away", Theme::textMuted);
         separatorColor = paletteColor("Separator", "The · between parts", Theme::textDisabled);
         levelColor = paletteColor("Level", "Levels below 50 (from 50 up the damage scale colours them)", Theme::textMuted);
-        statusTitleColor = hudColor("Status Title", "A member's equipped head status", () -> 0xFFD67CFF);
+        statusTitleColor = hudColor("Status Title", "A member's equipped head status without a leaderboard position (ranked ones use the Nametag Status Theme)", () -> 0xFFD67CFF);
         hpBackColor = hudColor("HP Bar Background", "The empty part of the Compact HP bar", () -> 0x60000000);
         hpBorderColor = hudColor("HP Bar Border", "The frame around the Compact HP bar and head", () -> 0xA0000000);
         hpTextColor = paletteColor("HP Bar Text", "The HP text inside the Compact HP bar", Theme::text);
@@ -268,7 +270,18 @@ public final class PartyHud extends HudModule {
         String name = TelosData.STATUS_ICONS.get().name(st.id());
         if (name == null) name = HeadStatusApi.statusName(st.id());
         String text = (st.position() > 0 ? "#" + st.position() + " " : "") + name;
-        return Part.text(cut(text, maxLocation.getInt()), statusTitleColor, false);
+        String shown = cut(text, maxLocation.getInt());
+        return rankText(shown, st.position());
+    }
+
+    /** {@code text} in the Status Theme colours of leaderboard {@code position} (like the Nametag Status Title). */
+    private Part rankText(String text, int position) {
+        StatusRankColors.Tier tier = StatusRankColors.forPosition(position);
+        if (tier == null) return Part.text(text, statusTitleColor, false);
+        ColorCycle cycle = StatusRankColors.cycle(tier);
+        int len = Math.max(1, text.length());
+        ColorRamp ramp = t -> 0xFF000000 | cycle.rgbNow(Math.min(len - 1, (int) (t * len)));
+        return Part.text(text, ramp, false);
     }
 
     /** Builds a row in the current layout from its pieces (shared by real rows and the editor placeholder). */
@@ -335,7 +348,7 @@ public final class PartyHud extends HudModule {
         Part head = showHead() || icon.is(ICON_CLASS) ? new Part(null, null, false, null, null, null) : null;
         return List.of(
                 assemble(false, true, border(true, true), "Leader", head, null, null, 64, 1840 / 2100.0, "1840/2100",
-                        List.of(Part.text("#3 Luna Kills", statusTitleColor, false),
+                        List.of(rankText("#3 Luna Kills", 3),
                                 Part.text("24m", distanceColor, false),
                                 area("Astaroth", TelosData.BOSSES.get().realm("Astaroth"), bossColor))),
                 assemble(false, false, border(false, true), "Member", head, null, null, 37, 310 / 1500.0, "310/1500",

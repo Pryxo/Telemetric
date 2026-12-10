@@ -39,6 +39,11 @@ public final class ScreenOpener {
         pending = () -> new ProfileScreen(name);
     }
 
+    /** {@code /tm leaderboard}: the HeadStatus leaderboards. */
+    public static void leaderboard() {
+        pending = dev.telemetric.ui.headstatus.LeaderboardScreen::new;
+    }
+
     /** Gives an open {@link Confirm} dialog a screen of its own, unless the ClickGUI is already showing it. */
     public static void confirmHost() {
         pending = () -> {

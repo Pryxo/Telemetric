@@ -93,6 +93,13 @@ public record CalloutTable(Cooldown cooldown, Map<String, Integer> barFrom, List
         return Math.clamp(f, 0f, 1f);
     }
 
+    /** Inverse of {@link #bossFraction}: where on the bar (0..1) the boss's own HP {@code pct} % sits. */
+    public float barFraction(String boss, float pct) {
+        Integer from = boss == null ? null : barFrom.get(Names.key(boss));
+        float f = from == null ? pct / 100f : (from + pct * (100 - from) / 100f) / 100f;
+        return Math.clamp(f, 0f, 1f);
+    }
+
     /** Phase name for the boss at {@code hp} %, or null if the boss has no phase table. */
     public String phase(String boss, int hp) {
         List<Stage> stages = phases.get(Names.key(boss));

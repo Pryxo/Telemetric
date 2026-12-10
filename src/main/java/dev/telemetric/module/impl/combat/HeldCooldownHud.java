@@ -4,9 +4,11 @@ import dev.telemetric.game.CombatAdapter;
 import dev.telemetric.game.CombatAdapter.ItemInfo;
 import dev.telemetric.game.CombatAdapter.Kind;
 import dev.telemetric.game.GameItem;
+import dev.telemetric.game.ViewAdapter;
 import dev.telemetric.hud.HudModule;
 import dev.telemetric.module.Category;
 import dev.telemetric.module.impl.combat.CooldownTracker.Cooldown;
+import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.ui.render.Render2D;
 
 /**
@@ -24,6 +26,7 @@ public final class HeldCooldownHud extends HudModule {
 
     private final Kind kind;
     private final CooldownBar bar;
+    private final BooleanSetting hideFirstPerson;
 
     /** What to draw, refreshed every tick. The bar itself is interpolated per frame from the cooldown's times. */
     private volatile GameItem icon;
@@ -43,6 +46,8 @@ public final class HeldCooldownHud extends HudModule {
                 + " beside the crosshair (ready popup and sound: Combat → Ready Alerts)", Category.COMBAT, defaultX, 0.5, false);
         this.kind = kind;
         this.bar = addBundle(new CooldownBar());
+        this.hideFirstPerson = add(new BooleanSetting("Hide in First Person",
+                "Only show the bar in third person (always shown in the HUD editor)", false));
         addFrameSettings(false);
         CooldownTracker.get().addListener(this::onReady);
     }
@@ -69,6 +74,11 @@ public final class HeldCooldownHud extends HudModule {
         icon = null;
         cooldown = null;
         readyAt = 0;
+    }
+
+    @Override
+    public boolean isShown() {
+        return isEnabled() && (!hideFirstPerson.get() || ViewAdapter.isThirdPerson() || ViewAdapter.isHudEditorOpen());
     }
 
     @Override

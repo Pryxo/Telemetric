@@ -6,6 +6,7 @@ import dev.telemetric.game.CombatAdapter.Kind;
 import dev.telemetric.game.EntityVisualsAdapter;
 import dev.telemetric.game.PlayerAdapter;
 import dev.telemetric.game.ServerGate;
+import dev.telemetric.game.ViewAdapter;
 import dev.telemetric.game.WorldRenderAdapter;
 import dev.telemetric.game.WorldRenderAdapter.LineSink;
 import dev.telemetric.module.Category;
@@ -64,6 +65,7 @@ public final class ItemRangeModule extends Module {
     private final GroupToggleSetting highlight;
     private final ColorSetting targetColor;
     private final BooleanSetting emblem; // weapon only
+    private final BooleanSetting hideFirstPerson;
 
     /** 0 is the range colour, 1 the target colour, eased over time. */
     private double hot;
@@ -105,7 +107,15 @@ public final class ItemRangeModule extends Module {
         add(highlight.child(tc));
         this.emblem = kind == Kind.WEAPON
                 ? add(new BooleanSetting("Emblem Bonus", "Add +1 range for an emblem buff", false)) : null;
+        this.hideFirstPerson = add(new BooleanSetting("Hide in First Person",
+                "Only show the range in third person", false));
         WorldRenderAdapter.addDrawer(this::draw);
+    }
+
+    /** Whether the range may be drawn right now (enabled, on Telos, not riding, not hidden by the view). */
+    private boolean active() {
+        return isEnabled() && !PlayerAdapter.isRiding() && ServerGate.onTelos()
+                && (!hideFirstPerson.get() || ViewAdapter.isThirdPerson());
     }
 
     /** The held item's area, or null if nothing of this kind with a range is held. */
@@ -121,10 +131,10 @@ public final class ItemRangeModule extends Module {
     }
 
     private void draw(LineSink sink) {
-        if (!isEnabled() || PlayerAdapter.isRiding() || !ServerGate.onTelos()) return;
+        if (!active()) return;
         Area area = area();
         if (area == null) return;
-        if (yieldTo != null && yieldTo.isEnabled() && area.equals(yieldTo.area())) return;
+        if (yieldTo != null && yieldTo.active() && area.equals(yieldTo.area())) return;
         PlayerAdapter.Pose pose = PlayerAdapter.renderPose();
         if (pose == null) return;
 

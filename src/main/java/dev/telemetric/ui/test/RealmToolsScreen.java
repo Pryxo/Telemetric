@@ -12,7 +12,10 @@ import dev.telemetric.game.CommandAccess;
 import dev.telemetric.input.InputUtil;
 import dev.telemetric.module.Category;
 import dev.telemetric.module.impl.misc.ThemeModule;
+import dev.telemetric.module.impl.test.TraitEditorModule;
 import dev.telemetric.profile.ProfileItems;
+import dev.telemetric.testtools.ItemFacets;
+import dev.telemetric.testtools.ItemViewed;
 import dev.telemetric.testtools.RealmCatalog;
 import dev.telemetric.testtools.RealmCatalog.Trait;
 import dev.telemetric.testtools.TraitApplier;
@@ -90,7 +93,15 @@ public class RealmToolsScreen extends Screen {
         }
     }
 
+    /** The sidebar's "New" pseudo-group (items not marked as viewed). */
+    private static final String NEW = "#new";
+    private static final String[] SHINY_LABELS = {"Any", "Only", "Hidden"};
+    private static final String[] SORT_LABELS = {"ID", "Name", "Tier"};
+
     private static String lastGroup = null;
+    // item filters (kept while the game runs, like the group)
+    private static String classFilter, tierFilter, slotFilter;
+    private static int shinyFilter, sortMode;
     private static boolean definitionsAsked;
 
     private final boolean returnToGui;
@@ -115,6 +126,7 @@ public class RealmToolsScreen extends Screen {
     private int shownVersion = -1;
     private String shownKey = "";
     private String selectedItem;
+    private boolean newShown;
     private int amountIndex;
     private double maxScroll, maxSideScroll;
     private int clipY, clipBottom, sideX, sideY, sideH;
@@ -127,6 +139,8 @@ public class RealmToolsScreen extends Screen {
     private int activeSlot;
     private double maxPickerScroll;
     private int pickerClipY, pickerClipBottom;
+    private long clearArmedUntil;
+    private int finishedSeen = TraitApplier.finished();
 
     private int accent;
     private String tipKey;
@@ -175,7 +189,23 @@ public class RealmToolsScreen extends Screen {
 
     @Override
     public void tick() {
-        if (!tab.allowed()) Minecraft.getInstance().setScreen(null);
+        if (!tab.allowed()) {
+            Minecraft.getInstance().setScreen(null);
+            return;
+        }
+        if (TraitApplier.finished() != finishedSeen) { // an apply just finished
+            finishedSeen = TraitApplier.finished();
+            if (tab == Tab.TRAITS && TraitEditorModule.get().closeAfter.get()) onClose();
+        }
+    }
+
+    private static TraitEditorModule traitOpts() {
+        return TraitEditorModule.get();
+    }
+
+    /** True if the Trait Editor may edit {@code item} (UT items, or any item with Allow Non-UT Items). */
+    private static boolean canEdit(RealmItem item) {
+        return item.editable() || traitOpts().nonUt.get();
     }
 
     @Override
@@ -188,13 +218,60 @@ public class RealmToolsScreen extends Screen {
 
     private void rebuild() {
         shown.clear();
-        List<String> pool = group == null ? RealmCatalog.items() : RealmCatalog.groups().getOrDefault(group, List.of());
+        List<String> pool = group == null ? RealmCatalog.items() : group.equals(NEW) ? ItemViewed.newItems() : RealmCatalog.items();
+        String prefix = group == null || group.equals(NEW) ? null : group + "/";
         String q = query.toLowerCase(Locale.ROOT).strip();
         for (String id : pool) {
-            if (q.isEmpty() || id.contains(q) || itemName(id).toLowerCase(Locale.ROOT).contains(q)) shown.add(id);
+            if (prefix != null && !RealmCatalog.path(id).startsWith(prefix)) continue;
+            if (!q.isEmpty() && !id.contains(q) && !itemName(id).toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (classFilter != null && !ItemFacets.classes(id).contains(classFilter)) continue;
+            if (tierFilter != null && !ItemFacets.tierMatches(id, tierFilter)) continue;
+            if (slotFilter != null && !ItemFacets.armourSlot(id).equals(slotFilter)) continue;
+            if (shinyFilter == 1 && !ItemFacets.shiny(id)) continue;
+            if (shinyFilter == 2 && ItemFacets.shiny(id)) continue;
+            shown.add(id);
         }
+        if (sortMode == 1) shown.sort(java.util.Comparator.comparing(RealmToolsScreen::itemName, String.CASE_INSENSITIVE_ORDER));
+        else if (sortMode == 2) shown.sort(java.util.Comparator.comparingInt((String id) -> tierRank(id))
+                .thenComparing(RealmToolsScreen::itemName, String.CASE_INSENSITIVE_ORDER));
         shownVersion = RealmCatalog.version();
-        shownKey = group + "|" + query;
+        shownKey = viewKey();
+    }
+
+    /** Everything the shown list depends on besides the catalog version. */
+    private String viewKey() {
+        return group + "|" + query + "|" + classFilter + "|" + tierFilter + "|" + slotFilter + "|" + shinyFilter + "|"
+                + sortMode + "|" + ItemViewed.newItems().size() + "|" + ProfileItems.hasDefinitions();
+    }
+
+    /** Tier sort: tiered (by tier points in the id), then the untiered kinds, then the rest. */
+    private static int tierRank(String id) {
+        String t = ItemFacets.tier(id);
+        if (t.equals("TIERED")) {
+            String path = RealmCatalog.path(id);
+            String last = path.substring(path.lastIndexOf('/') + 1);
+            return last.matches("t\\d+") ? Integer.parseInt(last.substring(1)) : 0;
+        }
+        int i = ItemFacets.TIERS.indexOf(t);
+        return i < 0 ? 1000 : 100 + i;
+    }
+
+    private static boolean filtersActive() {
+        return classFilter != null || tierFilter != null || slotFilter != null || shinyFilter != 0;
+    }
+
+    private void clearFilters() {
+        classFilter = tierFilter = slotFilter = null;
+        shinyFilter = 0;
+        scroll.snapTo(0);
+    }
+
+    /** {@code values[i]} after {@code current} (null = "Any" before the first), wrapping; {@code dir} = ±1. */
+    private static String cycle(List<String> values, String current, int dir) {
+        int i = current == null ? -1 : values.indexOf(current);
+        int n = values.size() + 1; // + "Any"
+        int next = Math.floorMod(i + 1 + dir, n) - 1;
+        return next < 0 ? null : values.get(next);
     }
 
     private static String itemName(String id) {
@@ -244,8 +321,8 @@ public class RealmToolsScreen extends Screen {
     }
 
     private void edit(RealmItem item) {
-        if (!item.editable()) {
-            Toasts.error("Only UT items take traits");
+        if (!canEdit(item)) {
+            Toasts.error("Only UT items take traits (or turn on Allow Non-UT Items)");
             return;
         }
         editSlot = item.slot();
@@ -287,7 +364,12 @@ public class RealmToolsScreen extends Screen {
         mod.theme().update();
         Theme p = mod.theme().palette();
         accent = mod.modules().get(ThemeModule.class).categoryAccent(Category.TEST, p.accent());
-        if (shownVersion != RealmCatalog.version() || !shownKey.equals(group + "|" + query)) rebuild();
+        if (!newShown && tab == Tab.ITEMS && !ItemViewed.newItems().isEmpty()) { // new items: show them first
+            newShown = true;
+            group = NEW;
+        }
+        if (NEW.equals(group) && ItemViewed.newItems().isEmpty()) group = null;
+        if (shownVersion != RealmCatalog.version() || !shownKey.equals(viewKey())) rebuild();
         regions.clear();
         tip = null;
         tipItem = null;
@@ -348,9 +430,18 @@ public class RealmToolsScreen extends Screen {
                     Toasts.info("Reloading items and traits");
                 }, mx, my);
         int info = cx + GAP + BTN + GAP + 2;
+        int statusRight = x + w - SEARCH_W - GAP;
+        if (tab == Tab.ITEMS) {
+            int fresh = ItemViewed.newItems().size();
+            statusRight = textButton(p, "viewed", fresh > 0 ? "Viewed (" + fresh + ")" : "Viewed", statusRight, y,
+                    fresh > 0, fresh > 0, "Mark every item as seen: only items added after this show as New", () -> {
+                        ItemViewed.markViewed();
+                        Toasts.success("Marked " + fresh + " item" + (fresh == 1 ? "" : "s") + " as viewed");
+                    }, mx, my);
+        }
         String status = TraitApplier.busy() ? TraitApplier.status()
                 : loading ? "Loading…" : RealmCatalog.items().size() + " items · " + RealmCatalog.traits().size() + " traits";
-        r.text(r.trim(status, x + w - SEARCH_W - GAP - info), info, y + (ROW - 8) / 2,
+        r.text(r.trim(status, statusRight - info), info, y + (ROW - 8) / 2,
                 TraitApplier.busy() ? accent : p.textDisabled());
         search(p, x + w - SEARCH_W, y, SEARCH_W, mx, my);
     }
@@ -427,7 +518,9 @@ public class RealmToolsScreen extends Screen {
         int detailsY = y + h - DETAILS_H;
         sidebar(p, x, y, detailsY - GAP - y, mx, my);
         int gx = x + SIDE_W + PAD;
-        grid(p, gx, y, x + w - gx, detailsY - GAP - y, mx, my);
+        filterBar(p, gx, y, x + w - gx, mx, my);
+        int gy = y + BTN + GAP;
+        grid(p, gx, gy, x + w - gx, detailsY - GAP - gy, mx, my);
         itemDetails(p, x, detailsY, w, mx, my);
     }
 
@@ -436,25 +529,38 @@ public class RealmToolsScreen extends Screen {
         sideX = x;
         sideY = y;
         sideH = h;
-        int contentH = (SIDE_ROW + 2) * (1 + RealmCatalog.groups().size()) + GAP + 12 - 2;
+        Map<String, List<String>> groups = RealmCatalog.groups();
+        String openGroup = group == null || group.equals(NEW) ? null
+                : group.contains("/") ? group.substring(0, group.indexOf('/')) : group;
+        Map<String, List<String>> subs = openGroup == null ? Map.of() : RealmCatalog.subgroups(openGroup);
+        List<String> fresh = ItemViewed.newItems();
+        int contentH = (SIDE_ROW + 2) * (1 + groups.size() + subs.size() + (fresh.isEmpty() ? 0 : 1)) + GAP + 12 - 2;
         maxSideScroll = Math.max(0, contentH - h);
         if (sideScroll.getTarget() > maxSideScroll) sideScroll.snapTo(maxSideScroll);
         int off = (int) Math.round(sideScroll.get());
         r.pushClip(x, y, SIDE_W, h);
-        int cy = sideRow(p, "side:all", "All Items", RealmCatalog.items().size(), group == null, x, y - off, y, y + h,
+        int cy = y - off;
+        if (!fresh.isEmpty()) { // top left: items added since you last pressed Viewed
+            cy = sideRow(p, "side:new", "New", fresh.size(), NEW.equals(group), 0, accent, x, cy, y, y + h,
+                    () -> showGroup(NEW), mx, my);
+        }
+        cy = sideRow(p, "side:all", "All Items", RealmCatalog.items().size(), group == null, x, cy, y, y + h,
                 () -> showGroup(null), mx, my);
         cy += GAP;
         r.text("Groups", x + 4, cy + 2, p.textDisabled());
         cy += 12;
-        for (Map.Entry<String, List<String>> e : RealmCatalog.groups().entrySet()) {
+        for (Map.Entry<String, List<String>> e : groups.entrySet()) {
             if (cy > y + h) break;
             String g = e.getKey();
-            if (cy + SIDE_ROW <= y) {
-                cy += SIDE_ROW + 2;
-                continue;
+            cy = cy + SIDE_ROW <= y ? cy + SIDE_ROW + 2 : sideRow(p, "side:" + g, RealmCatalog.pretty(g),
+                    e.getValue().size(), g.equals(group), x, cy, y, y + h, () -> showGroup(g), mx, my);
+            if (!g.equals(openGroup)) continue;
+            for (Map.Entry<String, List<String>> sub : subs.entrySet()) { // its subcategories, indented
+                String sg = sub.getKey();
+                cy = cy + SIDE_ROW <= y ? cy + SIDE_ROW + 2 : sideRow(p, "side:" + sg,
+                        RealmCatalog.pretty(sg.substring(sg.indexOf('/') + 1)), sub.getValue().size(), sg.equals(group),
+                        8, 0, x, cy, y, y + h, () -> showGroup(sg), mx, my);
             }
-            cy = sideRow(p, "side:" + g, RealmCatalog.pretty(g), e.getValue().size(), g.equals(group), x, cy, y, y + h,
-                    () -> showGroup(g), mx, my);
         }
         r.popClip();
         scrollbar(p, sideBar, x + SIDE_W + 3, y, h, contentH, off, maxSideScroll, mx, my);
@@ -462,18 +568,70 @@ public class RealmToolsScreen extends Screen {
 
     private int sideRow(Theme p, String key, String label, int count, boolean current, int x, int y, int top, int bottom,
                         Runnable action, int mx, int my) {
+        return sideRow(p, key, label, count, current, 0, 0, x, y, top, bottom, action, mx, my);
+    }
+
+    /** A sidebar row; {@code indent} shifts the label (subcategories), {@code color} (0 = none) tints label + count. */
+    private int sideRow(Theme p, String key, String label, int count, boolean current, int indent, int color, int x, int y,
+                        int top, int bottom, Runnable action, int mx, int my) {
         boolean over = Hit.inside(mx, my, x, y, SIDE_W, SIDE_ROW) && my >= top && my < bottom;
         double h = hov(key, over && !current);
         int bg = current ? p.surfaceActive() : ColorUtil.fade(p.surfaceHover(), h);
         if (ColorUtil.alpha(bg) > 0) r.roundedRect(x, y, SIDE_W, SIDE_ROW, CELL_RADIUS, bg);
-        if (current) r.rect(x, y + 3, 2, SIDE_ROW - 6, accent);
+        if (current) r.rect(x + indent, y + 3, 2, SIDE_ROW - 6, accent);
+        if (indent > 0) r.rect(x + indent - 4, y + SIDE_ROW / 2, 2, 1, p.border());
         String c = String.valueOf(count);
         int cw = r.textWidth(c) + 4;
-        r.text(r.trim(label, SIDE_W - 10 - cw), x + 7, y + (SIDE_ROW - 8) / 2, current || h > 0.5 ? p.text() : p.textMuted());
-        r.textRight(c, x + SIDE_W - 4, y + (SIDE_ROW - 8) / 2, p.textDisabled());
+        int fg = color != 0 ? color : current || h > 0.5 ? p.text() : p.textMuted();
+        r.text(r.trim(label, SIDE_W - 10 - cw - indent), x + 7 + indent, y + (SIDE_ROW - 8) / 2, fg);
+        r.textRight(c, x + SIDE_W - 4, y + (SIDE_ROW - 8) / 2, color != 0 ? color : p.textDisabled());
         int ry = Math.max(y, top), rb = Math.min(y + SIDE_ROW, bottom); // clickable part inside the scroll clip
         if (rb > ry) addRegion(x, ry, SIDE_W, rb - ry, action, null, null, null, key, mx, my);
         return y + SIDE_ROW + 2;
+    }
+
+    /** Filter chips above the grid: click = next value, right-click = previous, scroll cycles too. */
+    private void filterBar(Theme p, int x, int y, int w, int mx, int my) {
+        int cx = x;
+        cx = filterChip(p, "class", "Class", classFilter == null ? null : RealmCatalog.pretty(classFilter.toLowerCase(Locale.ROOT)),
+                cx, y, () -> classFilter = cycle(ItemFacets.CLASSES, classFilter, 1),
+                () -> classFilter = cycle(ItemFacets.CLASSES, classFilter, -1), mx, my);
+        cx = filterChip(p, "tier", "Tier", tierFilter == null ? null : RealmCatalog.pretty(tierFilter.toLowerCase(Locale.ROOT)),
+                cx, y, () -> tierFilter = cycle(ItemFacets.TIERS, tierFilter, 1),
+                () -> tierFilter = cycle(ItemFacets.TIERS, tierFilter, -1), mx, my);
+        cx = filterChip(p, "slot", "Armour", slotFilter == null ? null : RealmCatalog.pretty(slotFilter), cx, y,
+                () -> slotFilter = cycle(ItemFacets.SLOTS, slotFilter, 1),
+                () -> slotFilter = cycle(ItemFacets.SLOTS, slotFilter, -1), mx, my);
+        cx = filterChip(p, "shiny", "Shiny", shinyFilter == 0 ? null : SHINY_LABELS[shinyFilter], cx, y,
+                () -> shinyFilter = (shinyFilter + 1) % 3, () -> shinyFilter = (shinyFilter + 2) % 3, mx, my);
+        cx = filterChip(p, "sort", "Sort", SORT_LABELS[sortMode], cx, y, () -> sortMode = (sortMode + 1) % 3,
+                () -> sortMode = (sortMode + 2) % 3, mx, my);
+        int right = x + w;
+        if (filtersActive()) right = textButton(p, "clearf", "Clear", right, y, true, false, "Clear every filter",
+                this::clearFilters, mx, my);
+        String count = shown.size() + " shown";
+        if (r.textWidth(count) <= right - cx - GAP) r.textRight(count, right, y + (BTN - 8) / 2, p.textDisabled());
+    }
+
+    private int filterChip(Theme p, String key, String label, String value, int x, int y, Runnable next, Runnable prev,
+                           int mx, int my) {
+        boolean set = value != null && !key.equals("sort");
+        String text = label + ": " + (value == null ? "Any" : value);
+        int w = r.textWidth(text) + 12;
+        boolean over = Hit.inside(mx, my, x, y, w, BTN);
+        double h = hov("chip:f:" + key, over);
+        int bg = set ? ColorUtil.lerp(ColorUtil.fade(accent, 0.3), ColorUtil.fade(accent, 0.45), h)
+                : ColorUtil.lerp(p.control(), p.surfaceHover(), h);
+        r.roundedRect(x, y, w, BTN, CELL_RADIUS, bg);
+        r.text(text, x + 6, y + (BTN - 8) / 2, set ? p.text() : ColorUtil.lerp(p.textMuted(), p.text(), h));
+        addRegion(x, y, w, BTN, () -> {
+            next.run();
+            scroll.snapTo(0);
+        }, () -> {
+            prev.run();
+            scroll.snapTo(0);
+        }, null, "Click / scroll up = next, right-click / scroll down = previous", "chip:f:" + key, mx, my);
+        return x + w + GAP;
     }
 
     private void grid(Theme p, int x, int y, int w, int h, int mx, int my) {
@@ -489,7 +647,7 @@ public class RealmToolsScreen extends Screen {
         if (shown.isEmpty()) {
             String msg = RealmCatalog.items().isEmpty()
                     ? (RealmCatalog.loading() ? "Loading /realm item list…" : "No item list yet: press reload")
-                    : "No matches";
+                    : filtersActive() ? "No matches: try clearing the filters" : "No matches";
             r.textCentered(msg, x + w / 2, y + h / 2 - 4, p.textMuted());
             return;
         }
@@ -529,7 +687,10 @@ public class RealmToolsScreen extends Screen {
         if (sel) r.rect(x, y + 4, 2, TILE_H - 8, accent);
         r.itemModel(model(id), x + 5, y + (TILE_H - 16) / 2, 16);
         String path = RealmCatalog.path(id);
-        r.text(r.trim(itemName(id), w - 30), x + 25, y + 4, p.text());
+        boolean fresh = ItemViewed.isNew(id);
+        int badge = fresh ? r.textWidth("NEW") + 4 : 0;
+        if (fresh) r.textRight("NEW", x + w - 4, y + 4, accent);
+        r.text(r.trim(itemName(id), w - 30 - badge), x + 25, y + 4, p.text());
         r.text(r.trim(path.substring(path.indexOf('/') + 1), w - 30), x + 25, y + 14, p.textDisabled());
         if (inGrid) {
             int top = Math.max(y, clipY), bottom = Math.min(y + TILE_H, clipBottom);
@@ -582,7 +743,16 @@ public class RealmToolsScreen extends Screen {
         }, mx, my);
         int tx = x + 29, tw = right - tx - GAP;
         r.text(r.trim(itemName(id), tw), tx, y + 6, p.text());
-        r.text(r.trim(id, tw), tx, y + 17, p.textDisabled());
+        StringBuilder sub = new StringBuilder(id);
+        List<String> classes = ItemFacets.classes(id);
+        if (!classes.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (String c : classes) names.add(RealmCatalog.pretty(c.toLowerCase(Locale.ROOT)));
+            sub.append("  ·  ").append(classes.size() >= ItemFacets.CLASSES.size() ? "All classes" : String.join("/", names));
+        }
+        String tier = ItemFacets.tier(id);
+        if (!tier.isEmpty()) sub.append("  ·  ").append(RealmCatalog.pretty(tier.toLowerCase(Locale.ROOT)));
+        r.text(r.trim(sub.toString(), tw), tx, y + 17, p.textDisabled());
     }
 
     // ---------------------------------------------------------------- trait tab
@@ -598,14 +768,14 @@ public class RealmToolsScreen extends Screen {
             editUuid = "";
         }
         int invW = SLOT * 9 + 8;
-        inventory(p, inv, item, x, y, invW, mx, my);
+        inventory(p, inv, item, x, y, invW, h, mx, my);
         int ex = x + invW + PAD, ew = 190;
         editor(p, item, ex, y, ew, h, mx, my);
         int px = ex + ew + PAD;
         picker(p, item, px, y, x + w - px, h, mx, my);
     }
 
-    private void inventory(Theme p, List<RealmItem> inv, RealmItem editing, int x, int y, int w, int mx, int my) {
+    private void inventory(Theme p, List<RealmItem> inv, RealmItem editing, int x, int y, int w, int h, int mx, int my) {
         r.text("Your items", x, y + 2, p.textMuted());
         int gy = y + 14;
         Map<Integer, RealmItem> bySlot = new LinkedHashMap<>();
@@ -619,35 +789,62 @@ public class RealmToolsScreen extends Screen {
             }
         }
         int ty = gy + 4 * SLOT + 10;
-        String[] help = {"Click a UT item to edit it.", "Applying puts it in your hand", "(hotbar: selects it, else swaps",
+        String[] help = {traitOpts().nonUt.get() ? "Click an item to edit it." : "Click a UT item to edit it.", "Applying puts it in your hand", "(hotbar: selects it, else swaps",
                 "it into the selected slot)."};
         for (String line : help) {
             r.text(r.trim(line, w), x, ty, p.textDisabled());
             ty += 10;
+        }
+        ruleToggles(p, x, ty + 8, w, y + h, mx, my);
+    }
+
+    /** Quick toggles for the Trait Editor settings (same values as the module's Settings window). */
+    private void ruleToggles(Theme p, int x, int y, int w, int bottom, int mx, int my) {
+        TraitEditorModule o = traitOpts();
+        java.util.List<dev.telemetric.setting.impl.BooleanSetting> list = new ArrayList<>(List.of(o.incompatible,
+                o.anySlot, o.nonUt, o.anyOrder));
+        if (o.anyOrder.get()) list.add(o.keepLater);
+        list.addAll(List.of(o.hideNegative, o.showKind, o.showIds, o.hideLocked, o.autoApply, o.confirmClear,
+                o.showAnswers, o.closeAfter));
+        if (y + 12 > bottom) return;
+        r.text("Rules & options", x, y, p.textMuted());
+        int cy = y + 12;
+        for (var s : list) {
+            if (cy + 12 > bottom) break;
+            boolean on = s.get(), over = Hit.inside(mx, my, x, cy, w, 12);
+            double hv = hov("rule:" + s.getName(), over);
+            if (hv > 0) r.roundedRect(x - 2, cy - 1, w + 2, 12, 2, ColorUtil.fade(p.surfaceHover(), hv));
+            r.roundedRect(x, cy + 1, 8, 8, 2, on ? accent : p.control());
+            r.outline(x, cy + 1, 8, 8, on ? accent : p.border());
+            r.text(r.trim(s.getName(), w - 12), x + 12, cy + 1, on ? p.text() : ColorUtil.lerp(p.textMuted(), p.text(), hv));
+            addRegion(x, cy, w, 12, s::toggle, null, null, s.getDescription(), "rule:" + s.getName(), mx, my);
+            cy += 12;
         }
     }
 
     private void invSlot(Theme p, RealmItem it, RealmItem editing, int slot, int x, int y, int mx, int my) {
         boolean over = Hit.inside(mx, my, x, y, SLOT - 1, SLOT - 1);
         boolean sel = editing != null && editing.slot() == slot;
-        boolean editable = it != null && it.editable();
+        boolean editable = it != null && canEdit(it);
+        if (it != null && !editable && traitOpts().hideLocked.get()) it = null;
         double h = hov("slot:" + slot, over && it != null);
         int bg = sel ? ColorUtil.fade(accent, 0.35) : ColorUtil.lerp(p.surface(), p.surfaceHover(), h);
         r.roundedRect(x, y, SLOT - 1, SLOT - 1, 2, bg);
         if (sel) r.outline(x, y, SLOT - 1, SLOT - 1, accent);
         if (slot == RealmItemAdapter.selectedSlot()) r.rect(x + 2, y + SLOT - 2, SLOT - 5, 1, p.textMuted());
         if (it == null) return;
+        RealmItem item = it;
         if (!editable) r.pushAlpha(0.35);
-        r.itemIcon(it.item(), x, y);
+        r.itemIcon(item.item(), x, y);
         if (!editable) r.popAlpha();
-        addRegion(x, y, SLOT - 1, SLOT - 1, () -> edit(it), null, null, null, "slot:" + slot, mx, my);
-        if (over) tipItem = it.item();
+        addRegion(x, y, SLOT - 1, SLOT - 1, () -> edit(item), null, null, null, "slot:" + slot, mx, my);
+        if (over) tipItem = item.item();
     }
 
     private void editor(Theme p, RealmItem item, int x, int y, int w, int h, int mx, int my) {
         r.roundedRect(x, y, w, h, CELL_RADIUS, p.surface());
         if (item == null) {
-            r.textCentered("Pick a UT item", x + w / 2, y + h / 2 - 10, p.textMuted());
+            r.textCentered(traitOpts().nonUt.get() ? "Pick an item" : "Pick a UT item", x + w / 2, y + h / 2 - 10, p.textMuted());
             r.textCentered("from your inventory", x + w / 2, y + h / 2 + 2, p.textDisabled());
             return;
         }
@@ -668,17 +865,25 @@ public class RealmToolsScreen extends Screen {
         int by = y + h - BTN - 7;
         boolean busy = TraitApplier.busy();
         int right = textButton(p, "apply", "Apply", x + w - 6, by, changed() && !busy, true,
-                "Set the changed slots with /realm item trait set", () -> {
-                    String err = TraitApplier.apply(item, wanted.clone());
-                    if (err != null) Toasts.error(err);
-                }, mx, my);
+                "Set the changed slots with /realm item trait set", () -> applyTo(item), mx, my);
         right = textButton(p, "reset", "Reset", right, by, changed() && !busy, false, "Undo your changes",
                 () -> resetWanted(item), mx, my);
-        textButton(p, "clear", "Clear All", right, by, !item.traits().isEmpty() && !busy, false,
-                "/realm item trait clear", () -> {
+        boolean armed = System.currentTimeMillis() < clearArmedUntil;
+        textButton(p, "clear", armed ? "Confirm?" : "Clear All", right, by, !item.traits().isEmpty() && !busy, false,
+                armed ? "Click again to clear every trait" : "/realm item trait clear", () -> {
+                    if (traitOpts().confirmClear.get() && System.currentTimeMillis() >= clearArmedUntil) {
+                        clearArmedUntil = System.currentTimeMillis() + 3000;
+                        return;
+                    }
+                    clearArmedUntil = 0;
                     String err = TraitApplier.clear(item);
                     if (err != null) Toasts.error(err);
                 }, mx, my);
+    }
+
+    private void applyTo(RealmItem item) {
+        String err = TraitApplier.apply(item, wanted.clone());
+        if (err != null) Toasts.error(err);
     }
 
     private void slotRow(Theme p, RealmItem item, int slot, int x, int y, int w, int mx, int my) {
@@ -711,9 +916,13 @@ public class RealmToolsScreen extends Screen {
             boolean overX = Hit.inside(mx, my, bx, byy, 12, 12);
             r.icon("x", bx + 6, byy + 6, Icons.SIZE - 2, overX ? p.text() : p.textDisabled());
             addRegion(bx, byy, 12, 12, () -> {
-                for (int i = slot; i < 3; i++) wanted[i] = null; // later slots can't stay without this one
+                TraitEditorModule o = traitOpts();
+                if (o.anyOrder.get() && o.keepLater.get()) wanted[slot] = null;
+                else for (int i = slot; i < 3; i++) wanted[i] = null; // later slots can't stay without this one
                 activeSlot = slot;
-            }, null, null, "Remove (and the slots after it)", "srm:" + slot, mx, my);
+                if (o.autoApply.get() && changed()) applyTo(item);
+            }, null, null, traitOpts().anyOrder.get() && traitOpts().keepLater.get() ? "Remove"
+                    : "Remove (and the slots after it)", "srm:" + slot, mx, my);
         }
     }
 
@@ -727,7 +936,12 @@ public class RealmToolsScreen extends Screen {
     private void picker(Theme p, RealmItem item, int x, int y, int w, int h, int mx, int my) {
         r.roundedRect(x, y, w, h, CELL_RADIUS, p.surface());
         if (item == null) return;
-        List<Trait> options = RealmCatalog.traitsFor(item.kind(), activeSlot);
+        TraitEditorModule o = traitOpts();
+        List<Trait> options = new ArrayList<>(RealmCatalog.traitsFor(item.kind(), activeSlot, o.incompatible.get(), o.anySlot.get()));
+        if (o.hideNegative.get()) options.removeIf(t -> t.base().startsWith("negative_"));
+        if (o.sort.is("Name")) options.sort(java.util.Comparator.comparing(Trait::name, String.CASE_INSENSITIVE_ORDER));
+        else if (o.sort.is("Kind")) options.sort(java.util.Comparator.comparing(Trait::kind).thenComparingInt(Trait::slot)
+                .thenComparing(Trait::name, String.CASE_INSENSITIVE_ORDER));
         if (options.isEmpty()) {
             String msg = RealmCatalog.traits().isEmpty()
                     ? (RealmCatalog.loading() ? "Loading trait list…" : "No trait list yet: press reload")
@@ -742,7 +956,7 @@ public class RealmToolsScreen extends Screen {
             if (!q.isEmpty() && !t.name().toLowerCase(Locale.ROOT).contains(q) && !t.base().contains(q)) continue;
             byBase.computeIfAbsent(t.group() + "/" + t.base(), k -> new ArrayList<>()).add(t);
         }
-        boolean blocked = activeSlot > 0 && wanted[activeSlot - 1] == null;
+        boolean blocked = !o.anyOrder.get() && activeSlot > 0 && wanted[activeSlot - 1] == null;
         int headY = y + 5;
         r.text(r.trim(SLOT_LABELS[activeSlot] + "  ·  " + byBase.size() + " traits", w - 12), x + 6, headY, p.textMuted());
         int ly = y + 18, lh = h - 18 - 4;
@@ -759,14 +973,14 @@ public class RealmToolsScreen extends Screen {
         pickerClipBottom = ly + lh;
         int cy = ly - off;
         for (List<Trait> levels : byBase.values()) {
-            if (cy + TRAIT_ROW >= ly && cy <= ly + lh) traitRow(p, levels, x + 4, cy, w - 12, mx, my);
+            if (cy + TRAIT_ROW >= ly && cy <= ly + lh) traitRow(p, item, levels, x + 4, cy, w - 12, mx, my);
             cy += TRAIT_ROW + 2;
         }
         r.popClip();
         scrollbar(p, pickerBar, x + w - 4, ly, lh, contentH, off, maxPickerScroll, mx, my);
     }
 
-    private void traitRow(Theme p, List<Trait> levels, int x, int y, int w, int mx, int my) {
+    private void traitRow(Theme p, RealmItem item, List<Trait> levels, int x, int y, int w, int mx, int my) {
         Trait first = levels.getFirst();
         boolean rowHas = false;
         for (Trait t : levels) if (t.id().equals(wanted[activeSlot])) rowHas = true;
@@ -775,7 +989,10 @@ public class RealmToolsScreen extends Screen {
         int bg = rowHas ? p.surfaceActive() : ColorUtil.fade(p.surfaceHover(), hv);
         if (ColorUtil.alpha(bg) > 0) r.roundedRect(x, y, w, TRAIT_ROW, CELL_RADIUS, bg);
         int chipW = 15, chipsW = levels.size() * (chipW + 2);
-        r.text(r.trim(first.name(), w - chipsW - 10), x + 5, y + (TRAIT_ROW - 8) / 2,
+        TraitEditorModule o = traitOpts();
+        String name = o.showIds.get() ? first.group().substring(first.group().indexOf(':') + 1) + "/" + first.base() : first.name();
+        if (o.showKind.get() && !o.showIds.get()) name += " · " + first.kind() + " " + (first.slot() + 1);
+        r.text(r.trim(name, w - chipsW - 10), x + 5, y + (TRAIT_ROW - 8) / 2,
                 first.base().startsWith("negative_") ? p.textMuted() : p.text());
         int cx = x + w - chipsW;
         TraitTable table = TelosData.TRAITS.get();
@@ -791,7 +1008,10 @@ public class RealmToolsScreen extends Screen {
             r.textCentered(label, cx + chipW / 2 + 1, cy + (ch - 8) / 2, sel ? p.text() : ColorUtil.lerp(p.textMuted(), p.text(), h));
             int top = Math.max(cy, pickerClipY), bottom = Math.min(cy + ch, pickerClipBottom);
             if (bottom > top) {
-                addRegion(cx, top, chipW, bottom - top, () -> wanted[activeSlot] = t.id(), null, null,
+                addRegion(cx, top, chipW, bottom - top, () -> {
+                            wanted[activeSlot] = t.id();
+                            if (traitOpts().autoApply.get() && changed() && !TraitApplier.busy()) applyTo(item);
+                        }, null, null,
                         traitTip(t, tier), "chip:" + t.id(), mx, my);
             }
             cx += chipW + 2;
@@ -917,7 +1137,7 @@ public class RealmToolsScreen extends Screen {
         if (scrollY == 0) return false;
         for (int i = regions.size() - 1; i >= 0; i--) {
             Region reg = regions.get(i);
-            if (reg.contains(mouseX, mouseY) && reg.key().equals("chip:amount")) {
+            if (reg.contains(mouseX, mouseY) && (reg.key().equals("chip:amount") || reg.key().startsWith("chip:f:"))) {
                 Runnable a = scrollY > 0 ? reg.left() : reg.right();
                 if (a != null) a.run();
                 return true;

@@ -126,6 +126,20 @@ public final class HeadStatusApi {
      */
     public record HeadStatus(String id, int position, long count) {}
 
+    /** Status IDs whose count is a duration the API sends in milliseconds. */
+    private static final java.util.Set<String> TIME_STATUSES = java.util.Set.of("STATUS-PLAYTIME");
+
+    /** True if {@code id}'s count is a time in ms (Playtime), shown with {@link #formatCount}. */
+    public static boolean isTimeStatus(String id) {
+        return TIME_STATUSES.contains(id);
+    }
+
+    /** {@code 1,945} for counts; {@code 9,043h} (whole hours) for time statuses. */
+    public static String formatCount(String id, long count) {
+        if (!isTimeStatus(id)) return String.format(Locale.ROOT, "%,d", count);
+        return String.format(Locale.ROOT, "%,dh", count / 3_600_000);
+    }
+
     /** Every status, ID to display name ({@code STATUS-LUNA} → {@code Luna Kills}), from {@code /status-list}. */
     private static volatile Map<String, String> statusNames = Map.of();
     private static volatile boolean statusesLoaded;
@@ -218,6 +232,79 @@ public final class HeadStatusApi {
             if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
             return Optional.ofNullable(parseStatus(JsonParser.parseString(res.body()).getAsJsonObject()));
         });
+    }
+
+    /**
+     * One row of {@code /leaderboard/{id}}.
+     *
+     * @param uuid  player UUID (dashed)
+     * @param name  player name
+     * @param value the counted value, e.g. kills
+     * @param pos   leaderboard position (1-based)
+     */
+    public record LeaderboardEntry(String uuid, String name, long value, int pos) {}
+
+    /** Leaderboards already loaded, status ID to rows (top 25), kept for {@link #LEADERBOARD_TTL_MS}. */
+    private static final Map<String, List<LeaderboardEntry>> boards = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Long> boardsAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, CompletableFuture<List<LeaderboardEntry>>> boardLoads = new java.util.concurrent.ConcurrentHashMap<>();
+    /** How long a loaded leaderboard is reused before it's asked for again. */
+    public static final long LEADERBOARD_TTL_MS = 3_600_000L; // 1 h
+
+    /** The cached top 25 of {@code id}, or null if it was never loaded. */
+    public static List<LeaderboardEntry> cachedLeaderboard(String id) {
+        return boards.get(id);
+    }
+
+    /** True while {@code /leaderboard/{id}} is being requested. */
+    public static boolean leaderboardLoading(String id) {
+        CompletableFuture<List<LeaderboardEntry>> f = boardLoads.get(id);
+        return f != null && !f.isDone();
+    }
+
+    /**
+     * The top 25 of a status ({@code GET /leaderboard/{id}}, no auth), in position order. Reuses the cached rows while
+     * they are younger than {@link #LEADERBOARD_TTL_MS} unless {@code force}, and joins a request that's already running.
+     */
+    public static synchronized CompletableFuture<List<LeaderboardEntry>> leaderboard(String id, boolean force) {
+        CompletableFuture<List<LeaderboardEntry>> running = boardLoads.get(id);
+        if (running != null && !running.isDone()) return running;
+        Long at = boardsAt.get(id);
+        if (!force && at != null && System.currentTimeMillis() - at < LEADERBOARD_TTL_MS && boards.containsKey(id)) {
+            return CompletableFuture.completedFuture(boards.get(id));
+        }
+        String path = "/leaderboard/" + URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20");
+        CompletableFuture<List<LeaderboardEntry>> f = HTTP.sendAsync(request(path).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+                    if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
+                    List<LeaderboardEntry> rows = parseLeaderboard(res.body());
+                    boards.put(id, rows);
+                    boardsAt.put(id, System.currentTimeMillis());
+                    return rows;
+                });
+        f.whenComplete((l, e) -> {
+            if (e != null) Telemetric.LOGGER.warn("[Telemetric] HeadStatus leaderboard {} failed: {}", id, rootMessage(e));
+        });
+        boardLoads.put(id, f);
+        return f;
+    }
+
+    private static List<LeaderboardEntry> parseLeaderboard(String body) {
+        List<LeaderboardEntry> out = new ArrayList<>();
+        JsonElement root = JsonParser.parseString(body);
+        if (!root.isJsonArray()) return List.of();
+        for (JsonElement el : root.getAsJsonArray()) {
+            if (!el.isJsonObject()) continue;
+            JsonObject o = el.getAsJsonObject();
+            String name = str(o, "name");
+            if (name == null || name.isBlank()) continue;
+            String uuid = str(o, "uuid");
+            long value = o.has("value") && o.get("value").isJsonPrimitive() ? Math.round(o.get("value").getAsDouble()) : 0;
+            int pos = o.has("pos") && o.get("pos").isJsonPrimitive() ? o.get("pos").getAsInt() : out.size() + 1;
+            out.add(new LeaderboardEntry(uuid == null ? "" : uuid, name.trim(), value, pos));
+        }
+        out.sort(java.util.Comparator.comparingInt(LeaderboardEntry::pos));
+        return List.copyOf(out);
     }
 
     /** The most UUIDs a single {@code /status-bulk} request can carry. */

@@ -60,7 +60,7 @@ import java.util.regex.Pattern;
  * palette, the 2/4/6/8 spacing scale, one radius family, time-based animation.
  * <p>
  * Immediate-mode: each frame draws and records clickable / hoverable rects ({@link Hot}); input reads last frame's.
- * Extras over Melinoe: a player lookup field in the header with back history, an online dot (tab list), stash filter,
+ * Extras: a player lookup field in the header with back history, an online dot (tab list), stash filter,
  * data age / stale notice, Fame by Class bars. See {@code docs/profile.md}.
  */
 public final class ProfileScreen extends Screen {

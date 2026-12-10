@@ -5,6 +5,7 @@ import dev.telemetric.chat.ChatPattern;
 import dev.telemetric.game.PlayerAdapter;
 import dev.telemetric.game.RealmItemAdapter;
 import dev.telemetric.game.RealmItemAdapter.RealmItem;
+import dev.telemetric.module.impl.test.TraitEditorModule;
 import dev.telemetric.ui.notification.Toasts;
 
 import java.util.ArrayDeque;
@@ -21,8 +22,6 @@ public final class TraitApplier {
 
     /** Ticks to wait after switching the held item before the first command (the game sends the slot on its tick). */
     private static final int HOLD_TICKS = 3;
-    /** Give up on a command that got no answer after this many ticks. */
-    private static final int ANSWER_TIMEOUT_TICKS = 60;
 
     private static final ChatPattern SET = ChatPattern.builder("realm trait set",
             "Set trait (?<id>telos:[a-z0-9_/]+) on held item\\.").anyRuns().build();
@@ -38,6 +37,7 @@ public final class TraitApplier {
     private static boolean awaiting;
     private static String status = "";
     private static boolean busy;
+    private static int finished;
 
     private TraitApplier() {}
 
@@ -47,13 +47,23 @@ public final class TraitApplier {
         ChatBus.on(ERROR, m -> {
             if (awaiting) answered(false);
         });
-        ChatBus.replace(SET, m -> busy); // gone from All Chat too: the editor shows the progress
-        ChatBus.replace(CLEARED, m -> busy);
+        // gone from All Chat too: the editor shows the progress (unless Show Server Answers is on)
+        ChatBus.replace(SET, m -> busy && !opts().showAnswers.get());
+        ChatBus.replace(CLEARED, m -> busy && !opts().showAnswers.get());
         ChatBus.replace(ERROR, m -> busy);
+    }
+
+    private static TraitEditorModule opts() {
+        return TraitEditorModule.get();
     }
 
     public static boolean busy() {
         return busy;
+    }
+
+    /** Counts finished applies (the editor watches it for Close After Apply). */
+    public static int finished() {
+        return finished;
     }
 
     /** What the applier is doing ("" when idle). */
@@ -67,11 +77,16 @@ public final class TraitApplier {
      */
     public static String apply(RealmItem item, String[] wanted) {
         if (busy) return "Still applying the last change";
-        if (!item.editable()) return "Only UT items take traits";
+        TraitEditorModule o = opts();
+        if (!item.editable() && !o.nonUt.get()) return "Only UT items take traits";
         int last = -1;
+        boolean gaps = false;
         for (int i = 0; i < wanted.length; i++) {
             if (wanted[i] == null) continue;
-            if (last != i - 1) return "Slot " + i + " needs a trait first (slots fill in order)";
+            if (last != i - 1) {
+                if (!o.anyOrder.get()) return "Slot " + i + " needs a trait first (slots fill in order)";
+                gaps = true;
+            }
             last = i;
         }
         List<String> current = new ArrayList<>();
@@ -79,9 +94,9 @@ public final class TraitApplier {
         boolean removes = false;
         for (int i = 0; i < current.size() && i < wanted.length; i++) if (wanted[i] == null) removes = true;
         commands.clear();
-        if (removes) {
+        if (removes || gaps) {
             commands.add("realm item trait clear");
-            for (int i = 0; i <= last; i++) commands.add("realm item trait set " + wanted[i]);
+            for (int i = 0; i <= last; i++) if (wanted[i] != null) commands.add("realm item trait set " + wanted[i]);
         } else {
             for (int i = 0; i <= last; i++) {
                 String now = i < current.size() ? current.get(i) : null;
@@ -132,7 +147,8 @@ public final class TraitApplier {
         if (commands.isEmpty()) {
             busy = false;
             status = "";
-            Toasts.success("Traits updated");
+            finished++;
+            if (opts().toast.get()) Toasts.success("Traits updated");
             return;
         }
         RealmItem held = RealmItemAdapter.at(RealmItemAdapter.selectedSlot());
@@ -144,13 +160,13 @@ public final class TraitApplier {
         status = cmd.endsWith("clear") ? "Clearing traits…" : "Setting " + cmd.substring(cmd.lastIndexOf('/') + 1) + "…";
         PlayerAdapter.sendCommand(cmd);
         awaiting = true;
-        wait = ANSWER_TIMEOUT_TICKS;
+        wait = opts().timeout.getInt();
     }
 
     private static void answered(boolean ok) {
         if (!busy || !awaiting) return;
         awaiting = false;
-        wait = 0;
+        wait = opts().delay.getInt(); // Command Delay before the next one
         if (!ok) stop("The server refused that trait");
     }
 

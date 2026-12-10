@@ -2,6 +2,10 @@ package dev.telemetric.module.impl.visual;
 
 import com.google.gson.JsonObject;
 import dev.telemetric.Telemetric;
+import dev.telemetric.data.CalloutTable;
+import dev.telemetric.data.Names;
+import dev.telemetric.data.TelosData;
+import dev.telemetric.module.impl.combat.BossPhases;
 import dev.telemetric.game.BossBarAdapter;
 import dev.telemetric.game.BossStageAdapter;
 import dev.telemetric.game.BossStageAdapter.Kind;
@@ -229,6 +233,9 @@ public final class BossStageTrackerModule extends Module {
     private final BooleanSetting cleanBossBar = add(new BooleanSetting("Clean Boss Bar",
             "Draw the coloured boss bar as a flat, solid bar instead of Minecraft's textured one", false)
             .visibleWhen(colorBossBar::get));
+    private final BooleanSetting cleanPhaseMarkers = add(new BooleanSetting("Clean Bar Phase Markers",
+            "Ticks on the clean boss bar where the boss's phases start (passed ones dimmer), like Custom Boss Bar",
+            true).withLabel("Phase Markers").visibleWhen(() -> colorBossBar.get() && cleanBossBar.get()));
     private final BooleanSetting throughWalls = add(new BooleanSetting("Through Walls",
             "Label stays visible behind blocks", true));
     private final NumberSetting range = add(new NumberSetting("Range", "Track bosses up to this far away",
@@ -312,7 +319,10 @@ public final class BossStageTrackerModule extends Module {
     public void onTick() {
         stages = BossStageAdapter.scan(range.get());
         BossBarAdapter.setStageTints(colorBossBar.get() ? barTints(stages) : java.util.Map.of());
-        BossBarAdapter.setCleanBar(colorBossBar.get() && cleanBossBar.get());
+        boolean clean = colorBossBar.get() && cleanBossBar.get();
+        BossBarAdapter.setCleanBar(clean);
+        BossBarAdapter.setPhaseMarks(clean && cleanPhaseMarkers.get() ? phaseMarks() : java.util.Map.of(),
+                Telemetric.get().theme().palette().panel());
         // flash state is keyed per boss entity, so forget it once no boss is tracked (it would grow all session)
         if (stages.isEmpty() && flashLast.size() > 32) {
             flashLast.clear();
@@ -327,6 +337,26 @@ public final class BossStageTrackerModule extends Module {
         stages = List.of();
         BossBarAdapter.setStageTints(java.util.Map.of());
         BossBarAdapter.setCleanBar(false);
+        BossBarAdapter.setPhaseMarks(java.util.Map.of(), 0);
+    }
+
+    /** Per showing boss bar (boss key): bar fractions where its later phases start (same ticks as Custom Boss Bar). */
+    private static Map<String, float[]> phaseMarks() {
+        List<BossPhases.Fight> fights = BossPhases.all();
+        if (fights.isEmpty()) return Map.of();
+        CalloutTable table = TelosData.CALLOUTS.get();
+        Map<String, float[]> out = new HashMap<>();
+        for (BossPhases.Fight f : fights) {
+            List<CalloutTable.Stage> st = f.stages();
+            float[] marks = new float[st.size()];
+            int n = 0;
+            for (int i = 1; i < st.size(); i++) {
+                int from = st.get(i - 1).from();
+                if (from > 0 && from < 100) marks[n++] = table.barFraction(f.boss(), from);
+            }
+            if (n > 0) out.put(Names.key(f.boss()), java.util.Arrays.copyOf(marks, n));
+        }
+        return out;
     }
 
     /**

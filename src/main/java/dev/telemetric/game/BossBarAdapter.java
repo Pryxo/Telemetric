@@ -220,6 +220,28 @@ public final class BossBarAdapter {
 
     public static boolean cleanBar() { return cleanBar; }
 
+    private static volatile Map<String, float[]> phaseMarks = Map.of();
+    private static volatile int phaseMarkColor;
+
+    /**
+     * Boss Stage Tracker → Clean Boss Bar → Phase Markers: per boss key, the bar fractions (0..1) where its later
+     * phases start, and the tick colour. Empty = no ticks.
+     */
+    public static void setPhaseMarks(Map<String, float[]> marks, int color) {
+        phaseMarks = marks == null || marks.isEmpty() ? Map.of() : Map.copyOf(marks);
+        phaseMarkColor = color;
+    }
+
+    /** Phase tick positions for the bar with this name, or null. */
+    public static float[] phaseMarksFor(Component name) {
+        Map<String, float[]> m = phaseMarks;
+        if (m.isEmpty()) return null;
+        String boss = barBoss(name);
+        return boss == null ? null : m.get(boss);
+    }
+
+    public static int phaseMarkColor() { return phaseMarkColor; }
+
     /** Tint for the bar with this name: its own boss's stage colour while one is set, else 0. */
     public static int tintFor(Component name) {
         Map<String, Integer> tints = stageTints;

@@ -270,9 +270,9 @@ public final class NametagModule extends Module {
         String name = table.name(id);
         if (name == null) name = id;
         TelosData.StatusCategory cat = table.category(id);
-        String unit = cat != null && status.count() > 0 ? " " + cat.unit(status.count()) : "";
+        String unit = cat != null && status.count() > 0 && !HeadStatusApi.isTimeStatus(id) ? " " + cat.unit(status.count()) : "";
         String text = status.count() > 0
-                ? name + " - " + String.format(Locale.ROOT, "%,d", status.count()) + unit
+                ? name + " - " + HeadStatusApi.formatCount(id, status.count()) + unit
                 : name;
         String rank = status.position() > 0 ? "#" + status.position() : "";
         return new TitleLine(rank, table.of(id), text, StatusRankColors.forPosition(status.position()));

@@ -67,6 +67,7 @@ public final class RealmCatalog {
             items = List.copyOf(out);
             itemsAskedAt = 0;
             version++;
+            ItemViewed.onList();
         });
         ChatBus.on(TRAITS, m -> {
             List<Trait> out = new ArrayList<>();
@@ -140,6 +141,26 @@ public final class RealmCatalog {
         return result;
     }
 
+    /**
+     * The items of {@code group} by their second path part ({@code weapon} → {@code bow}, {@code sword}, …;
+     * {@code armour} → {@code heavy}, {@code light}, …), largest first. Empty when the group has no deeper ids
+     * ({@code pet/paws}); ids with only two parts stay in the group alone.
+     */
+    public static Map<String, List<String>> subgroups(String group) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (String id : items) {
+            String[] parts = path(id).split("/");
+            if (parts.length < 3 || !parts[0].equals(group)) continue;
+            out.computeIfAbsent(parts[0] + "/" + parts[1], k -> new ArrayList<>()).add(id);
+        }
+        List<Map.Entry<String, List<String>>> sorted = new ArrayList<>(out.entrySet());
+        sorted.sort((a, b) -> b.getValue().size() != a.getValue().size() ? b.getValue().size() - a.getValue().size()
+                : a.getKey().compareTo(b.getKey()));
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        for (var e : sorted) result.put(e.getKey(), e.getValue());
+        return result;
+    }
+
     /** {@code telos:weapon/sword/t8} → {@code weapon}. */
     public static String group(String id) {
         String path = path(id);
@@ -155,11 +176,16 @@ public final class RealmCatalog {
 
     /** The traits that fit {@code slot} (0-2) of an item of {@code kind} ({@code weapon} / {@code armour} / {@code ability}). */
     public static List<Trait> traitsFor(String kind, int slot) {
+        return traitsFor(kind, slot, false, false);
+    }
+
+    /** Like {@link #traitsFor(String, int)}; {@code anyKind} / {@code anySlot} drop that check (Trait Editor rules). */
+    public static List<Trait> traitsFor(String kind, int slot, boolean anyKind, boolean anySlot) {
         List<Trait> out = new ArrayList<>();
         for (Trait t : traits) {
-            if (t.slot() != slot) continue;
+            if (!anySlot && t.slot() != slot) continue;
             String k = t.kind();
-            if (k.equals(kind) || k.equals("global")) out.add(t);
+            if (anyKind || k.equals(kind) || k.equals("global")) out.add(t);
         }
         return out;
     }

@@ -56,6 +56,10 @@ public final class InterfaceModule extends Module {
             "Bouncy Toggles", "Switch knobs overshoot a little and settle", true)
             .visibleWhen(animations::get));
 
+    public final BooleanSetting smoothCorners = add(new BooleanSetting(
+            "Smooth Corners", "Round corners of all Telemetric UI drawn as real curves instead of Minecraft-style pixel steps", true)
+            .onChange(Render2D::setSmoothCorners));
+
     public final BooleanSetting hoverHighlight = add(new BooleanSetting(
             "Hover Highlight", "Hovered rows get an accent glow sliding in from the left", true));
 
@@ -107,5 +111,6 @@ public final class InterfaceModule extends Module {
         Durations.setEnabled(animations.get());
         Durations.setSpeed(animationSpeed.get());
         Render2D.setMenuFont(font.get());
+        Render2D.setSmoothCorners(smoothCorners.get());
     }
 }

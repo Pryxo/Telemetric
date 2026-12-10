@@ -9,6 +9,7 @@ import dev.telemetric.dungeon.Point;
 import dev.telemetric.game.MojangSessionAdapter;
 import dev.telemetric.game.PlayerAdapter;
 import dev.telemetric.game.ScreenOpener;
+import dev.telemetric.ui.headstatus.LeaderboardScreen;
 import dev.telemetric.game.ServerGate;
 import dev.telemetric.game.ServerInfoAdapter;
 
@@ -37,6 +38,7 @@ import java.util.function.Consumer;
  *       of are offered (Tab) and accepted.</li>
  *   <li>{@code /telemetric status clear} removes it.</li>
  *   <li>{@code /telemetric status refresh} loads the status list again (it's loaded once on start).</li>
+ *   <li>{@code /telemetric leaderboard} (or {@code status leaderboard}) opens the status leaderboards.</li>
  *   <li>{@code /telemetric pity <boss|dungeon>}: chance, pity and shiny pity of each drop, see {@link PityCommand}.</li>
  *   <li>{@code /telemetric party …}: parties, see {@link PartyCommand}.</li>
  *   <li>{@code /telemetric wp …}: Dungeon Waypoints, see {@link WaypointCommand}.</li>
@@ -65,6 +67,8 @@ public final class TelemetricCommand {
         ClientCommandAdapter.own(ROOT, "status get", TelemetricCommand::statusGet);
         ClientCommandAdapter.own(ROOT, "status clear", TelemetricCommand::statusClear);
         ClientCommandAdapter.own(ROOT, "status refresh", TelemetricCommand::statusRefresh);
+        ClientCommandAdapter.own(ROOT, "leaderboard", reply -> LeaderboardScreen.open());
+        ClientCommandAdapter.own(ROOT, "status leaderboard", reply -> LeaderboardScreen.open());
         ClientCommandAdapter.ownArg(ROOT, "status set", "status",
                 () -> HeadStatusApi.cachedTop25().values(), TelemetricCommand::statusSet);
         PityCommand.register(ROOT);
@@ -152,6 +156,7 @@ public final class TelemetricCommand {
         reply.accept(line("/tm status set <status>", "Sets your head status (Tab lists your top 25)"));
         reply.accept(line("/tm status clear", "Removes your head status"));
         reply.accept(line("/tm status refresh", "Reloads the status list"));
+        reply.accept(line("/tm leaderboard", "Top 25 of every status, with player lookup"));
     }
 
     private static void statusGet(Consumer<String> reply) {
@@ -171,7 +176,7 @@ public final class TelemetricCommand {
                 HeadStatusApi.HeadStatus s = st.get();
                 StringBuilder msg = new StringBuilder("Your status is §f")
                         .append(statusTitle(s.id()));
-                if (s.count() > 0) msg.append(" §7(§f").append(String.format(Locale.ROOT, "%,d", s.count())).append("§7)");
+                if (s.count() > 0) msg.append(" §7(§f").append(HeadStatusApi.formatCount(s.id(), s.count())).append("§7)");
                 if (s.position() > 0) msg.append(" §8- §f#").append(s.position());
                 reply.accept(msg.toString());
             }

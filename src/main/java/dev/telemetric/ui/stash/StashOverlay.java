@@ -3,6 +3,7 @@ package dev.telemetric.ui.stash;
 import dev.telemetric.Telemetric;
 import dev.telemetric.game.GameItem;
 import dev.telemetric.game.StashAdapter;
+import dev.telemetric.module.impl.misc.HudSettingsModule;
 import dev.telemetric.module.impl.visual.StashOverlayModule;
 import dev.telemetric.stash.SlotAction;
 import dev.telemetric.stash.StashBook;
@@ -37,11 +38,11 @@ public final class StashOverlay {
     private static final int SLOT = 18;          // a 16px item plus a 2px gap
     private static final int GRID_W = 9 * SLOT;
     private static final int GRID_H = 5 * SLOT;
-    private static final int LABEL_H = 11;
+    private static final int LABEL_H = 13;
     private static final int CARD_W = GRID_W + 4;
     private static final int CARD_H = LABEL_H + GRID_H + 3;
-    private static final int HEADER_H = 16;
-    private static final int SEARCH_H = 12;
+    private static final int HEADER_H = 18;
+    private static final int SEARCH_H = 14;
     /** The top of the first card row, below the header and the search box row. */
     private static final int CARDS_TOP = PAD + HEADER_H + SEARCH_H + GAP;
     private static final int MAX_SEARCH = 64;
@@ -90,7 +91,6 @@ public final class StashOverlay {
             {"^", "rarity", "^bloodshot  ^tier 8  ^12"},
             {"$", "type", "$mount  $pet  $flying"},
     };
-    private static final int LEGEND_LABEL_W = 44;
 
     // double-click
     private static long lastClickTime;
@@ -134,6 +134,9 @@ public final class StashOverlay {
         invX = (width - INV_W) / 2;
         invY = height + GAP * 2;
         // the search legend sits left of the inventory, and if it sticks out past the main panel, both sides widen equally
+        // text uses the HUD font (Misc → HUD → Font); set before measuring so widths match what is drawn
+        HudSettingsModule hudSettings = Telemetric.get().modules().get(HudSettingsModule.class);
+        if (hudSettings != null) r.setFont(hudSettings.font.get());
         legendW = legendWidth(r);
         legendX = invX - GAP - legendW;
         int extra = Math.max(0, -legendX);
@@ -161,7 +164,7 @@ public final class StashOverlay {
         try {
             boolean shadows = Telemetric.get().theme().shadows();
             if (shadows) r.shadow(0, 0, width, height, radius, p.shadow(), 6);
-            r.roundedRect(0, 0, width, height, radius, p.panel());
+            framed(r, p, 0, 0, width, height, radius);
             drawHeader(r, p, session, book, radius, nx, ny);
             drawSearch(r, p, radius, nx, ny);
 
@@ -176,13 +179,14 @@ public final class StashOverlay {
             else BAR.hide();
 
             if (shadows) r.shadow(invX, invY, INV_W, INV_H, radius, p.shadow(), 6);
-            r.roundedRect(invX, invY, INV_W, INV_H, radius, p.panel());
+            framed(r, p, invX, invY, INV_W, INV_H, radius);
             if (shadows) r.shadow(legendX, invY, legendW, INV_H, radius, p.shadow(), 6);
-            r.roundedRect(legendX, invY, legendW, INV_H, radius, p.panel());
+            framed(r, p, legendX, invY, legendW, INV_H, radius);
             drawLegend(r, p);
             GameItem invHovered = drawInventory(r, p, hover);
             if (invHovered != null) hovered = invHovered;
         } finally {
+            r.clearTextStyle();
             r.popTransform();
         }
         if (carried != null) {
@@ -209,7 +213,7 @@ public final class StashOverlay {
         r.text(notice != null ? notice : status, PAD + 2 + r.textWidth("Stash") + 6, textY,
                 notice != null ? p.accent() : p.textMuted());
 
-        pillH = 12;
+        pillH = 14;
         pillY = PAD + (HEADER_H - pillH) / 2 - 1;
         String normalLabel = modeLabel(session, StashMode.NORMAL);
         String seasonalLabel = modeLabel(session, StashMode.SEASONAL);
@@ -292,6 +296,12 @@ public final class StashOverlay {
         r.textCentered(label, x + pillW / 2, pillY + (pillH - r.fontHeight()) / 2 + 1, color);
     }
 
+    /** A panel with a 1 px rounded border, so its edges stand out from the game behind. */
+    private static void framed(Render2D r, Theme p, int x, int y, int w, int h, int radius) {
+        r.roundedRect(x, y, w, h, radius, p.border());
+        r.roundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(0, radius - 1), p.panel());
+    }
+
     /** True if the card should show the live container (it's the open page and no page change is pending). */
     private static boolean isLive(StashSession session, int index) {
         return index == session.page() && !session.isBusy();
@@ -311,8 +321,13 @@ public final class StashOverlay {
                 boolean cardHover = hover != null && hover.page() == index && hover.kind() != Kind.INV_SLOT;
                 StashPage page = book.page(index);
 
-                r.roundedRect(x, y, CARD_W, CARD_H, radius, cardHover && !current ? p.surfaceHover() : p.surface());
-                if (current) r.outline(x, y, CARD_W, CARD_H, p.accent());
+                // framed card: a 1 px rounded border (accent on the open page) around the fill, so page corners read clearly
+                int edge = current ? p.accent() : cardHover ? ColorUtil.shade(p.border(), 0.25) : p.border();
+                r.roundedRect(x, y, CARD_W, CARD_H, radius, edge);
+                r.roundedRect(x + 1, y + 1, CARD_W - 2, CARD_H - 2, Math.max(0, radius - 1),
+                        cardHover && !current ? p.surfaceHover() : p.surface());
+                // thin divider under the page title
+                r.rect(x + 3, y + LABEL_H - 1, CARD_W - 6, 1, ColorUtil.withAlpha(p.border(), 0x80));
                 int matches = -1;
                 if (searching && (page != null || live)) {
                     matches = 0;
@@ -325,7 +340,8 @@ public final class StashOverlay {
 
                 int gx = x + 2, gy = y + LABEL_H;
                 for (int i = 0; i < StashPage.SLOTS; i++) {
-                    r.rect(gx + (i % 9) * SLOT + 1, gy + (i / 9) * SLOT + 1, 16, 16, p.control());
+                    // soft slot well: translucent fill, no hard blocks
+                    r.rect(gx + (i % 9) * SLOT + 1, gy + (i / 9) * SLOT + 1, 16, 16, ColorUtil.withAlpha(p.control(), 0x90));
                 }
                 if (page == null && !live) {
                     r.textCentered("Not saved", x + CARD_W / 2, gy + GRID_H / 2 - r.fontHeight() / 2, p.textDisabled());
@@ -367,8 +383,8 @@ public final class StashOverlay {
                 shown = renameText;
                 while (shown.length() > 1 && r.textWidth(shown) > CARD_W - 10) shown = shown.substring(1);
             }
-            r.text(shown, x + 3, y + 2, p.text());
-            r.rect(x + 3 + r.textWidth(shown), y + 2, 1, r.fontHeight() - 1, p.accent());
+            r.text(shown, x + 4, y + 3, p.text());
+            r.rect(x + 4 + r.textWidth(shown), y + 3, 1, r.fontHeight() - 1, p.accent());
             return;
         }
         String name = book.name(index);
@@ -378,15 +394,29 @@ public final class StashOverlay {
         if (matches >= 0) {
             String count = String.valueOf(matches);
             countW = r.textWidth(count) + 4;
-            r.textRight(count, x + CARD_W - 3, y + 2, matches > 0 ? p.accent() : p.textDisabled());
+            r.textRight(count, x + CARD_W - 4, y + 3, matches > 0 ? p.accent() : p.textDisabled());
             if (matches == 0 && !current) color = p.textDisabled();
         }
-        r.text(r.trim(label, CARD_W - 6 - countW), x + 3, y + 2, color);
+        r.text(r.trim(label, CARD_W - 8 - countW), x + 4, y + 3, color);
+    }
+
+    /** Width of the prefix column (#, &, …) plus a gap, in the current font. */
+    private static int legendPrefixW(Render2D r) {
+        int w = 0;
+        for (String[] row : LEGEND) w = Math.max(w, r.textWidth(row[0]));
+        return w + 3;
+    }
+
+    /** Where the examples column starts: prefix column + the widest label + a gap. */
+    private static int legendLabelW(Render2D r) {
+        int w = 0;
+        for (String[] row : LEGEND) w = Math.max(w, r.textWidth(row[1]));
+        return legendPrefixW(r) + w + 8;
     }
 
     private static int legendWidth(Render2D r) {
         int w = r.textWidth("Search filters");
-        for (String[] row : LEGEND) w = Math.max(w, 8 + LEGEND_LABEL_W + r.textWidth(row[2]));
+        for (String[] row : LEGEND) w = Math.max(w, legendLabelW(r) + r.textWidth(row[2]));
         return PAD * 2 + 2 + w;
     }
 
@@ -396,10 +426,11 @@ public final class StashOverlay {
         r.text("Search filters", x, invY + PAD + 1, p.textMuted());
         int lineH = Math.max(r.fontHeight() + 3, (INV_H - PAD * 2 - LABEL_H) / LEGEND.length);
         int y = invY + PAD + LABEL_H + 2;
+        int prefixW = legendPrefixW(r), labelW = legendLabelW(r);
         for (String[] row : LEGEND) {
             r.text(row[0], x, y, p.accent());
-            r.text(row[1], x + 8, y, p.text());
-            r.text(row[2], x + 8 + LEGEND_LABEL_W, y, p.textMuted());
+            r.text(row[1], x + prefixW, y, p.text());
+            r.text(row[2], x + labelW, y, p.textMuted());
             y += lineH;
         }
     }

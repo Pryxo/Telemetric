@@ -116,6 +116,10 @@ public final class Render2D {
     private static final int FONT_MASK = 0xF0;
     /** Misc → Interface → Font: the font of everything without an override (ClickGUI, mod screens). */
     private static volatile FontChoice menuFont = FontChoice.CONSOLE_SANS;
+    /** Misc → Interface → Smooth Corners: rounded rects as real curves (float polygon) instead of pixel steps. */
+    private static volatile boolean smoothCorners = true;
+
+    public static void setSmoothCorners(boolean on) { smoothCorners = on; }
     private int fontOverride;
 
     public static void setMenuFont(FontChoice font) {
@@ -319,8 +323,14 @@ public final class Render2D {
     public void roundedRect(int x, int y, int w, int h, int radius, int color, int corners) {
         if (w <= 0 || h <= 0) return;
         int r = Math.min(radius, Math.min(w, h) / 2);
+        corners = screenEdgeCorners(x, y, w, h, corners);
         if (r <= 0 || corners == 0) {
             rect(x, y, w, h, color);
+            return;
+        }
+        // inside a batch (glow / shadow layers) the pixel path keeps the draw order; those are soft anyway
+        if (smoothCorners && batchDepth == 0) {
+            smoothRoundedRect(x, y, w, h, r, color, corners);
             return;
         }
         boolean top = (corners & CORNERS_TOP) != 0, bottom = (corners & CORNERS_BOTTOM) != 0;
@@ -335,8 +345,64 @@ public final class Render2D {
         endBatch();
     }
 
+    /**
+     * Drops the rounding of every corner that sits on a screen border (after the current transform), so a box flush
+     * with the edge of the screen stays square there instead of leaving see-through gaps in the corners.
+     */
+    private int screenEdgeCorners(float x, float y, float w, float h, int corners) {
+        if (corners == 0) return 0;
+        org.joml.Matrix3x2f pose = g.pose();
+        org.joml.Vector2f a = pose.transformPosition(x, y, new org.joml.Vector2f());
+        org.joml.Vector2f b = pose.transformPosition(x + w, y + h, new org.joml.Vector2f());
+        var win = Minecraft.getInstance().getWindow();
+        float sw = win.getGuiScaledWidth(), sh = win.getGuiScaledHeight(), eps = 0.5f;
+        float minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x), minY = Math.min(a.y, b.y), maxY = Math.max(a.y, b.y);
+        if (minX <= eps) corners &= ~(CORNER_TL | CORNER_BL);
+        if (maxX >= sw - eps) corners &= ~(CORNER_TR | CORNER_BR);
+        if (minY <= eps) corners &= ~(CORNER_TL | CORNER_TR);
+        if (maxY >= sh - eps) corners &= ~(CORNER_BL | CORNER_BR);
+        return corners;
+    }
+
     public void roundedRect(int x, int y, int w, int h, int radius, int color) {
         roundedRect(x, y, w, h, radius, color, CORNERS_ALL);
+    }
+
+    /**
+     * A rounded rectangle whose corners are real arcs in float GUI units (one convex polygon), so they are drawn at
+     * the window's own pixel size instead of stepping in whole GUI pixels.
+     */
+    public void smoothRoundedRect(float x, float y, float w, float h, float radius, int color) {
+        smoothRoundedRect(x, y, w, h, radius, color, CORNERS_ALL);
+    }
+
+    /** {@link #smoothRoundedRect(float, float, float, float, float, int)} with only the CORNER_* flags in {@code corners} rounded. */
+    public void smoothRoundedRect(float x, float y, float w, float h, float radius, int color, int corners) {
+        if (w <= 0 || h <= 0 || ColorUtil.alpha(c(color)) == 0) return;
+        float r = Math.min(radius, Math.min(w, h) / 2f);
+        corners = screenEdgeCorners(x, y, w, h, corners);
+        // arc segments follow the real pixel size of the corner
+        float px = r * (float) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+        int seg = Math.max(3, Math.min(24, Math.round(px * 0.8f)));
+        int[] flags = {CORNER_TR, CORNER_BR, CORNER_BL, CORNER_TL};
+        float[][] centers = {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}};
+        float[][] sharp = {{x + w, y}, {x + w, y + h}, {x, y + h}, {x, y}};
+        float[] xy = new float[4 * (seg + 1) * 2];
+        int k = 0;
+        for (int c = 0; c < 4; c++) {
+            if (r <= 0.01f || (corners & flags[c]) == 0) {
+                xy[k++] = sharp[c][0];
+                xy[k++] = sharp[c][1];
+                continue;
+            }
+            double start = -Math.PI / 2 + c * Math.PI / 2; // top-right, bottom-right, bottom-left, top-left
+            for (int i = 0; i <= seg; i++) {
+                double a = start + (Math.PI / 2) * i / seg;
+                xy[k++] = centers[c][0] + (float) (Math.cos(a) * r);
+                xy[k++] = centers[c][1] + (float) (Math.sin(a) * r);
+            }
+        }
+        polygon(xy, k / 2, color);
     }
 
     /** A filled, anti-aliased circle centred on (cx, cy). */

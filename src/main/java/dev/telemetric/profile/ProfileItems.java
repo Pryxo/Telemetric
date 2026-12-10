@@ -89,6 +89,22 @@ public final class ProfileItems {
         return itemDefs.has(ProfileData.stripNs(key));
     }
 
+    /** The classes that may use this key ({@code KNIGHT}, …; empty = no class requirement or unknown). */
+    public static List<String> classes(String key) {
+        JsonObject def = ProfileData.obj(itemDefs, ProfileData.stripNs(key));
+        JsonObject req = def == null ? null : ProfileData.obj(ProfileData.obj(def, "components"), "class_requirements");
+        return req == null ? List.of() : ProfileData.strings(req, "allowed");
+    }
+
+    /** The tier of this key: {@code tiered}, the untiered kind ({@code ROYAL}, {@code BLOODSHOT}, …) or "" if none. */
+    public static String tierKind(String key) {
+        JsonObject def = ProfileData.obj(itemDefs, ProfileData.stripNs(key));
+        JsonObject tier = def == null ? null : ProfileData.obj(ProfileData.obj(ProfileData.obj(def, "components"), "tier"), "tierType");
+        if (tier == null) return "";
+        String kind = ProfileData.str(tier, "kind");
+        return kind.isEmpty() ? ProfileData.str(tier, "type") : kind;
+    }
+
     /** True for a real pet / mount (its definition has a {@code companion_amulet}); skins have none. */
     public static boolean isCompanion(String key) {
         JsonObject def = ProfileData.obj(itemDefs, ProfileData.stripNs(key));

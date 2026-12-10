@@ -78,6 +78,13 @@ public final class RealmBossTracker {
     /** Realm boss respawn timer, counted from the kill. */
     public static final int RESPAWN_SECONDS = 250;
 
+    /** Current respawn timer in seconds: 25% shorter on the server's Thursday (daily restart = 00:00 UTC). */
+    public int respawnSeconds() {
+        boolean thursday = java.time.LocalDate.now(java.time.ZoneOffset.UTC).getDayOfWeek()
+                == java.time.DayOfWeek.THURSDAY;
+        return thursday ? Math.round(RESPAWN_SECONDS * 0.75f) : RESPAWN_SECONDS;
+    }
+
     private static final Pattern MENU_NAME = Pattern.compile("» \\[(.+?)] «");
     private static final Pattern PROGRESS = Pattern.compile("\\((\\d+)/(\\d+)\\)");
 
@@ -144,8 +151,7 @@ public final class RealmBossTracker {
         ChatBus.on(COUNTER, m -> {
             if (tracking()) onCounter(m.group(0).trim(), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
         });
-        ChatBus.on(ANY_LINE, m -> { if (tracking()) onReadyLine(m.group(0).trim()); });
-        BossMenuAdapter.onMenuClosed(this::readMenu);
+        ChatBus.on(ANY_LINE, m -> { if (tracking()) onReadyLine(m.group(0).trim()); });        BossMenuAdapter.onMenuClosed(this::readMenu);
         TelosData.BOSSES.onChange(t -> clear());
         clear();
     }
@@ -360,7 +366,7 @@ public final class RealmBossTracker {
         if (t == null) return;
         long now = System.currentTimeMillis();
         t.portalUntil = now + boss.tracker().portalSeconds() * 1000L;
-        t.respawnAt = now + RESPAWN_SECONDS * 1000L; // the respawn timer starts at the kill
+        t.respawnAt = now + respawnSeconds() * 1000L; // the respawn timer starts at the kill
     }
 
     private synchronized void onSpawned(MatchResult m) {
