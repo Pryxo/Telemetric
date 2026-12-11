@@ -119,6 +119,8 @@ public final class ChatHudAdapter {
         if (table != emojiSource) {
             Map<String, String> m = new HashMap<>();
             for (EmojiTable.Category c : table.categories()) for (EmojiTable.Emoji e : c.emojis()) m.putIfAbsent(e.code(), e.glyph());
+            // aliases after all main codes, so a main code always wins over another emoji's alias
+            for (EmojiTable.Category c : table.categories()) for (EmojiTable.Emoji e : c.emojis()) for (String a : e.aliases()) m.putIfAbsent(a, e.glyph());
             emojiGlyphs = Map.copyOf(m);
             emojiSource = table;
         }
@@ -295,7 +297,7 @@ public final class ChatHudAdapter {
         Component content = message.content();
         String c = CATEGORIES.getIfPresent(content);
         if (c == null) {
-            c = v.category(content.getString());
+            c = v.category(content.getString(), message.source() == GuiMessageSource.SYSTEM_CLIENT);
             CATEGORIES.put(content, c);
         }
         return c;
@@ -303,11 +305,11 @@ public final class ChatHudAdapter {
 
     /**
      * {@code mixin/ChatComponentMixin}: false keeps this line out of the visible chat (it stays in the history).
-     * Client lines (feature feedback, never from the server) show in every tab.
+     * Client lines (feature feedback) are sorted like server lines: a matching tab (Party, Drops …) and "All".
      */
     public static boolean isVisible(GuiMessage message) {
         ChatView v = view;
-        if (v == null || !ServerGate.onTelos() || message.source() == GuiMessageSource.SYSTEM_CLIENT) return true;
+        if (v == null || !ServerGate.onTelos()) return true;
         try {
             return v.visible(categoryOf(message, v));
         } catch (RuntimeException e) {
@@ -366,25 +368,9 @@ public final class ChatHudAdapter {
         if (message == null || !ServerGate.onTelos()) return;
         archive(message);
         ChatView v = view;
-        if (v == null || message.source() == GuiMessageSource.SYSTEM_CLIENT) return;
-        try {
-            v.onNewLine(message.content().getString(), categoryOf(message, v), false);
-        } catch (RuntimeException e) {
-            Telemetric.LOGGER.error("Chat view failed", e);
-        }
-    }
-
-    /** {@code game/ChatAdapter}: a server line that a hide rule kept out of the chat. Only All Chat shows it. */
-    public static void onHidden(Component content) {
-        Minecraft mc = Minecraft.getInstance();
-        if (content == null || mc.gui == null || !ServerGate.onTelos()) return;
-        GuiMessage message = new GuiMessage(mc.gui.getGuiTicks(), content, null, GuiMessageSource.SYSTEM_SERVER, null);
-        archive(message);
-        ChatView v = view;
         if (v == null) return;
         try {
-            v.onNewLine(content.getString(), categoryOf(message, v), true);
-            if (v.archive()) ((ChatComponentAccessor) mc.gui.getChat()).telemetric$addToDisplay(message);
+            v.onNewLine(message.content().getString(), categoryOf(message, v));
         } catch (RuntimeException e) {
             Telemetric.LOGGER.error("Chat view failed", e);
         }
@@ -463,6 +449,40 @@ public final class ChatHudAdapter {
         int cursor = Math.clamp(box.getCursorPosition(), 0, value.length());
         boolean spaceBefore = cursor > 0 && value.charAt(cursor - 1) != ' ';
         box.insertText((spaceBefore ? " " : "") + text + " ");
+        return true;
+    }
+
+    /** The open chat input (Emoji Autocomplete): its text, cursor index and the box's top y. */
+    public record ChatInput(String value, int cursor, int boxY) {}
+
+    private static EditBox chatBox() {
+        return Minecraft.getInstance().screen instanceof ChatScreen screen ? ((ChatScreenAccessor) screen).telemetric$input() : null;
+    }
+
+    /** See {@link ChatInput}; null without a chat screen. */
+    public static ChatInput chatInput() {
+        EditBox box = chatBox();
+        if (box == null) return null;
+        String value = box.getValue();
+        return new ChatInput(value, Math.clamp(box.getCursorPosition(), 0, value.length()), box.getY());
+    }
+
+    /** Screen x of char {@code index} of the open chat input (follows its horizontal scroll), or 0. */
+    public static int inputScreenX(int index) {
+        EditBox box = chatBox();
+        return box == null ? 0 : box.getScreenX(Math.clamp(index, 0, box.getValue().length()));
+    }
+
+    /** Replaces chars {@code [start, end)} of the open chat input with {@code text} and puts the cursor after it. */
+    public static boolean replaceInput(int start, int end, String text) {
+        EditBox box = chatBox();
+        if (box == null) return false;
+        String v = box.getValue();
+        start = Math.clamp(start, 0, v.length());
+        end = Math.clamp(end, start, v.length());
+        box.setValue(v.substring(0, start) + text + v.substring(end));
+        box.setCursorPosition(start + text.length());
+        box.setHighlightPos(start + text.length());
         return true;
     }
 }

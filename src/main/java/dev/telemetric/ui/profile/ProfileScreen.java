@@ -1534,6 +1534,16 @@ public final class ProfileScreen extends Screen {
                 }
                 return true;
             }
+            String clip = InputUtil.clipboardEdit(key, event.modifiers(), focus == Focus.LOOKUP ? lookup : filter);
+            if (clip != null) {
+                if (focus == Focus.LOOKUP) {
+                    clip = clip.replaceAll("[^A-Za-z0-9_]", "");
+                    lookup = clip.length() > 16 ? clip.substring(0, 16) : clip;
+                } else {
+                    clip = clip.replaceAll("\\p{Cntrl}", "");
+                    filter = clip.length() > 32 ? clip.substring(0, 32) : clip;
+                }
+            }
             return true; // typing never triggers shortcuts
         }
         if (key == InputUtil.KEY_ESCAPE && openChar != null) {

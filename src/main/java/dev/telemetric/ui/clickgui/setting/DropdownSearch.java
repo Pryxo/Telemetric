@@ -152,8 +152,10 @@ final class DropdownSearch {
             else if (!query.isEmpty()) setQuery(query.substring(0, query.offsetByCodePoints(query.length(), -1)));
             return Key.EDITED;
         }
-        if (ctrl && key == InputUtil.KEY_V) {
-            append(InputUtil.getClipboard().replaceAll("[\\r\\n\\t]", " "));
+        String clip = InputUtil.clipboardEdit(key, modifiers, query);
+        if (clip != null) {
+            setQuery("");
+            append(clip);
             return Key.EDITED;
         }
         if (key == InputUtil.KEY_ENTER) return Key.ENTER;

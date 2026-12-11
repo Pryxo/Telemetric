@@ -6,8 +6,11 @@ package dev.telemetric.chat;
  */
 public interface ChatView {
 
-    /** Category of a line. The adapter computes it once per line and caches it. */
-    String category(String plain);
+    /**
+     * Category of a line. The adapter computes it once per line and caches it. {@code client} lines are Telemetric's
+     * own (feature feedback, party lines, drop lines), never from the server.
+     */
+    String category(String plain, boolean client);
 
     /** True if lines of {@code category} are showing right now (in the open tab). */
     boolean visible(String category);
@@ -16,16 +19,14 @@ public interface ChatView {
     int censorAt(String plain, String category);
 
     /**
-     * True while the chat shows the full archive ("All Chat"): every line since the game started, hidden ones
-     * included. The archive is never trimmed by the history limit and never cleared.
+     * True while the chat shows the full archive ("All Chat"): every line since the game started (lines a
+     * {@code ChatBus} hide rule dropped never get there). The archive is never trimmed by the history limit and never
+     * cleared.
      */
     default boolean archive() {
         return false;
     }
 
-    /**
-     * A new line arrived (called once per line, not on re-layouts). {@code hidden} means a server line that was kept
-     * out of the chat (Hide Utility Messages) and only lives in the archive. Client lines aren't reported.
-     */
-    default void onNewLine(String plain, String category, boolean hidden) {}
+    /** A new line arrived (called once per line, not on re-layouts), client lines included. */
+    default void onNewLine(String plain, String category) {}
 }

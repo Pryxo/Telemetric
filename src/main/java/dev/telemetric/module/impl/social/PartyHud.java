@@ -67,7 +67,7 @@ public final class PartyHud extends HudModule {
     private final BooleanSetting showNames = add(new BooleanSetting("Show Names", "The member's name", true));
     private final NumberSetting maxName = add(new NumberSetting("Max Name Length",
             "Longer names are cut (…)", 16, 3, 16, 1).visibleWhen(showNames::get));
-    private final BooleanSetting showLevel = add(new BooleanSetting("Show Level", "The member's level, coloured like the damage scale (50+ green, 100+ …)", true));
+    private final BooleanSetting showLevel = add(new BooleanSetting("Show Level", "The member's level, coloured per level range (50+, 100+, … — see Colors)", true));
     private final BooleanSetting showStatusTitle = add(new BooleanSetting("Show Status Title",
             "The member's equipped head status (same as the Nametag Status Title), in front of the location", true));
     private final ModeSetting leaderStyle = add(new ModeSetting("Leader Style",
@@ -92,6 +92,8 @@ public final class PartyHud extends HudModule {
     private final HudColor titleColor, leaderColor, nameColor, offlineColor, hpColor, lowHpColor, realmColor,
             dungeonColor, bossColor, distanceColor, separatorColor, levelColor, hpBackColor, hpBorderColor,
             hpTextColor, statusTitleColor, leaderBorderColor, summonBorderColor;
+    /** One colour per level tier (index tier - 1): 50+, 100+, … 1k+. */
+    private final HudColor[] levelTierColors = new HudColor[DamageColors.TIERS];
 
     PartyHud(PartyModule module) {
         super("Party HUD", "Your party members with head, class, HP and location", Category.SOCIAL, 0.0, 0.35, true);
@@ -112,7 +114,13 @@ public final class PartyHud extends HudModule {
         bossColor = hudColor("Boss", "The realm boss a member is at", () -> 0xFF55BBFF);
         distanceColor = paletteColor("Distance", "Blocks away", Theme::textMuted);
         separatorColor = paletteColor("Separator", "The · between parts", Theme::textDisabled);
-        levelColor = paletteColor("Level", "Levels below 50 (from 50 up the damage scale colours them)", Theme::textMuted);
+        levelColor = paletteColor("Level", "Levels below 50", Theme::textMuted);
+        for (int t = 1; t <= DamageColors.TIERS; t++) {
+            ColorRamp def = DamageColors.defaultRamp(t);
+            String range = DamageColors.label(t);
+            levelTierColors[t - 1] = hudColor("Level " + range, "Levels " + range + " (default: the damage scale)",
+                    () -> def.at(0), () -> def);
+        }
         statusTitleColor = hudColor("Status Title", "A member's equipped head status without a leaderboard position (ranked ones use the Nametag Status Theme)", () -> 0xFFD67CFF);
         hpBackColor = hudColor("HP Bar Background", "The empty part of the Compact HP bar", () -> 0x60000000);
         hpBorderColor = hudColor("HP Bar Border", "The frame around the Compact HP bar and head", () -> 0xA0000000);
@@ -325,8 +333,9 @@ public final class PartyHud extends HudModule {
 
     /** The level number in the damage scale colour (50+ green, …), or the Level colour below 50. */
     private Part levelPart(int level, boolean off) {
-        ColorRamp c = DamageColors.scale(level);
-        return Part.text(Integer.toString(level), c != null ? c : levelColor, off);
+        int tier = DamageColors.tierOf(level);
+        ColorRamp c = tier <= 0 ? levelColor : levelTierColors[Math.min(tier, DamageColors.TIERS) - 1];
+        return Part.text(Integer.toString(level), c, off);
     }
 
     /** {@code parts} with " · " between them (and a wider gap in front when {@code lead}). */

@@ -60,6 +60,32 @@ public record ServerMessageTable(Map<String, List<Pattern>> bosses, Map<String, 
         return List.copyOf(misc.keySet());
     }
 
+    /**
+     * The {@code misc} option an entry saved by an older table format stands for, or null. Older tables listed each
+     * regex as its own option, labelled by {@link #label}; such an entry maps to the group holding a regex with the
+     * same label, else to the group whose name it contains ("Bonus chest has spawned…" → "Bonus chest").
+     */
+    public String miscGroupFor(String legacy) {
+        if (legacy == null || legacy.isBlank()) return null;
+        for (Map.Entry<String, List<Pattern>> e : misc.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(legacy)) return e.getKey();
+            for (Pattern p : e.getValue()) if (label(p.pattern()).equalsIgnoreCase(legacy)) return e.getKey();
+        }
+        String words = words(legacy);
+        String best = null;
+        for (String name : misc.keySet()) {
+            String n = words(name);
+            if (!n.isEmpty() && (" " + words + " ").contains(" " + n + " ")
+                    && (best == null || n.length() > words(best).length())) best = name;
+        }
+        return best;
+    }
+
+    /** Lower-case letters and digits only, words separated by single spaces. */
+    private static String words(String s) {
+        return s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").strip();
+    }
+
     /** Makes a regex readable for the dropdown: wildcards become "…", and escapes and groups are dropped. */
     static String label(String regex) {
         String s = regex

@@ -195,6 +195,12 @@ public class PityEditorComponent extends SettingComponent<PityEditorSetting> {
             ctx.clearFocus();
             return true;
         }
+        String clip = InputUtil.clipboardEdit(key, modifiers, editFresh && key == InputUtil.KEY_V ? "" : editText);
+        if (clip != null && !clip.equals(editText)) {
+            String digits = clip.replaceAll("\\D", "").replaceFirst("^0+(?=\\d)", "");
+            editText = digits.length() > MAX_DIGITS ? digits.substring(0, MAX_DIGITS) : digits;
+            editFresh = false;
+        }
         return true; // swallow every other key so typing never triggers game or GUI shortcuts
     }
 

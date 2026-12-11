@@ -725,6 +725,19 @@ public final class StashOverlay {
         }
     }
 
+    /** Ctrl+C / X / V in the page name being edited or the focused search box. */
+    public static void clipboardKey(int key, int modifiers) {
+        boolean renaming = renamePage > 0;
+        if (!renaming && !searchFocused) return;
+        String clip = dev.telemetric.input.InputUtil.clipboardEdit(key, modifiers, renaming ? renameText : searchText);
+        if (clip == null) return;
+        clip = clip.replaceAll("\\p{Cntrl}", "");
+        int max = renaming ? MAX_NAME : MAX_SEARCH;
+        if (clip.codePointCount(0, clip.length()) > max) clip = clip.substring(0, clip.offsetByCodePoints(0, max));
+        if (renaming) renameText = clip;
+        else searchText = clip;
+    }
+
     /** @return true if the character went into the page name being edited or into the search box */
     public static boolean charTyped(String s) {
         if (s == null || s.isEmpty()) return false;

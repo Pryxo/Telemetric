@@ -45,10 +45,8 @@ public final class ChatAdapter {
         ChatMessage message = convert(component, overlay);
         if (message.segments().isEmpty()) return true;
         ChatBus.Visibility visibility = ChatBus.visibility(message);
-        if (visibility == ChatBus.Visibility.SHOW) return true;
-        // All Chat keeps hidden lines. Replaced lines are dropped and their Telemetric line shows instead.
-        if (!overlay && visibility == ChatBus.Visibility.HIDE) ChatHudAdapter.onHidden(component);
-        return false;
+        // Hidden lines are gone from every tab, All Chat included (listeners still get them via GAME_CANCELED).
+        return visibility == ChatBus.Visibility.SHOW;
     }
 
     private static void onSystemMessage(Component component, boolean overlay) {

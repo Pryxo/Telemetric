@@ -878,8 +878,12 @@ public class SoundEditorScreen extends Screen {
                         }
                     }
                 }
-            } else if (ctrl && key == InputUtil.KEY_V) {
-                append(InputUtil.getClipboard().replaceAll("[\\r\\n\\t]", " "));
+            } else {
+                String clip = InputUtil.clipboardEdit(key, event.modifiers(), query);
+                if (clip != null) {
+                    if (clip.isEmpty()) setQuery("");
+                    else append(clip.substring(query.length()));
+                }
             }
             return true; // typing never triggers shortcuts
         }

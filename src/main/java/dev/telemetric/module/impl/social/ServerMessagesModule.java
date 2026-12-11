@@ -31,8 +31,30 @@ public class ServerMessagesModule extends Module {
 
     public ServerMessagesModule() {
         super("Server Messages", "Hide picked boss / misc server messages from the chat (still tracked)", Category.SOCIAL);
-        TelosData.SERVER_MESSAGES.onChange(table -> rebuild());
+        misc.onChange(v -> migrateMisc());
+        TelosData.SERVER_MESSAGES.onChange(table -> {
+            rebuild();
+            migrateMisc();
+        });
         rebuild();
+    }
+
+    /**
+     * Older tables made every misc regex its own option, labelled from the regex ("+… Fame gained!…"). Saved picks
+     * like that match no option now, so they are swapped for the group that holds the line ("Fame gained").
+     */
+    private void migrateMisc() {
+        ServerMessageTable table = TelosData.SERVER_MESSAGES.get();
+        if (table.misc().isEmpty()) return; // table not loaded yet: keep the picks until it is
+        java.util.Set<String> next = new java.util.LinkedHashSet<>();
+        boolean changed = false;
+        for (String picked : misc.get()) {
+            String group = table.misc().containsKey(picked) ? picked : table.miscGroupFor(picked);
+            if (group == null) group = picked; // unknown: keep, the dropdown still lists it
+            changed |= !group.equals(picked);
+            next.add(group);
+        }
+        if (changed) misc.set(next);
     }
 
     private synchronized void rebuild() {

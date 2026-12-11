@@ -75,7 +75,7 @@ public final class QuestAdapter {
         return null;
     }
 
-    /** The lines after "Objective:" up to the first blank line, joined; else the first non-blank line. */
+    /** The lines after "Objective:" up to the first blank or "Reward…" line, joined; else the first non-blank line. */
     static String objective(String description) {
         String[] lines = description.split("\n");
         StringBuilder sb = new StringBuilder();
@@ -93,6 +93,8 @@ public final class QuestAdapter {
                 if (sb.length() > 0) break;
                 continue;
             }
+            // Some quests have no blank line before the rewards ("…lower biomes\nReward 1 \n1000 Fame").
+            if (l.toLowerCase().startsWith("reward")) break;
             if (sb.length() > 0) sb.append(' ');
             sb.append(l);
         }

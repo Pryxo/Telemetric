@@ -86,8 +86,9 @@ public class TextComponent extends SettingComponent<TextSetting> {
             paste(InputUtil.getClipboard());
             return true;
         }
-        if ((modifiers & CTRL_MASK) != 0 && key == InputUtil.KEY_C) {
+        if ((modifiers & CTRL_MASK) != 0 && (key == InputUtil.KEY_C || key == InputUtil.KEY_X)) {
             if (!value.isEmpty()) InputUtil.setClipboard(value);
+            if (key == InputUtil.KEY_X) setting.set("");
             return true;
         }
         if (key == InputUtil.KEY_ENTER || key == InputUtil.KEY_ESCAPE) {

@@ -31,6 +31,8 @@ public final class ModPaths {
     public static final Path PROFILES = SETTINGS.resolve("profiles");
     public static final Path META = SETTINGS.resolve("meta.json");
     public static final Path LAYOUT = SETTINGS.resolve("layout.json");
+    /** Status leaderboards pinned in {@code /tm leaderboard} (LeaderboardPins), a JSON array of status IDs. */
+    public static final Path LEADERBOARD_PINS = SETTINGS.resolve("leaderboard_pins.json");
     /** {@code <profile>@<time>.json}: a profile as it was before the first save of a session (last few kept). */
     public static final Path PROFILE_BACKUPS = SETTINGS.resolve("backups");
 

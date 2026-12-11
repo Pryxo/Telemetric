@@ -138,8 +138,9 @@ public class SearchBar extends UIComponent {
             ctx.clearFocus();
             return true;
         }
-        if (ctrl && key == InputUtil.KEY_V) {
-            append(InputUtil.getClipboard().replaceAll("[\\r\\n\\t]", " "));
+        String clip = InputUtil.clipboardEdit(key, modifiers, query);
+        if (clip != null) {
+            setQuery(limit(clip));
             return true;
         }
         return true; // swallow every other key so typing never triggers GUI shortcuts
@@ -153,11 +154,11 @@ public class SearchBar extends UIComponent {
     }
 
     private void append(String text) {
-        String next = query + text;
-        if (next.codePointCount(0, next.length()) > MAX_LENGTH) {
-            next = next.substring(0, next.offsetByCodePoints(0, MAX_LENGTH));
-        }
-        setQuery(next);
+        setQuery(limit(query + text));
+    }
+
+    private static String limit(String s) {
+        return s.codePointCount(0, s.length()) > MAX_LENGTH ? s.substring(0, s.offsetByCodePoints(0, MAX_LENGTH)) : s;
     }
 
     @Override

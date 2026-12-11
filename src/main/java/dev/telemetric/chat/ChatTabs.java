@@ -21,11 +21,13 @@ public final class ChatTabs {
     public static final String ALL = "All";
     /** Category for lines that matched no rule. */
     public static final String OTHER = "";
+    /** Category of player chat lines ({@code chat.json}, the {@code ": "} catch-all). */
+    public static final String CHAT = "chat";
 
     private final Predicate<String> callout;
     private List<String> shown = List.of(ALL);
     private String active = ALL;
-    /** "All Chat Tab" setting: when on, "All" shows the full archive (every line since the game started, hidden ones too). */
+    /** "All Chat Tab" setting: when on, "All" shows the full archive (every line since the game started, except lines a hide rule dropped). */
     private boolean archiveAll;
     /** Lines that arrived in a tab while another one was open. Cleared when the tab is opened. */
     private final Map<String, Integer> unread = new HashMap<>();
@@ -37,9 +39,14 @@ public final class ChatTabs {
         this.callout = callout;
     }
 
-    /** Category key for a line's plain text: the first matching category in {@code chat.json}, or {@link #OTHER}. */
-    public String categorize(String plain) {
+    /**
+     * Category key for a line's plain text: the first matching category in {@code chat.json}, or {@link #OTHER}.
+     * {@code client} lines (Telemetric's own) are never player chat, so they skip {@link #CHAT} (its {@code ": "}
+     * rule would catch most feature feedback) and, unless another rule claims them, only show in "All".
+     */
+    public String categorize(String plain, boolean client) {
         for (ChatRules.Category c : TelosData.CHAT.get().categories()) {
+            if (client && CHAT.equals(c.key())) continue;
             if ("callout".equals(c.builtin()) && callout.test(plain)) return c.key();
             for (Pattern p : c.patterns()) if (p.matcher(plain).find()) return c.key();
         }
@@ -63,14 +70,11 @@ public final class ChatTabs {
         return archiveAll && ALL.equals(active);
     }
 
-    /**
-     * Counts a new line as unread in every other tab it belongs to. {@code hidden} lines (kept out of the chat) only
-     * count for "All", and only when it shows the archive.
-     */
-    public void countNew(String category, boolean hidden) {
+    /** Counts a new line as unread in every other tab it belongs to. */
+    public void countNew(String category) {
         for (String tab : shown) {
             if (tab.equals(active) || muted.contains(tab)) continue;
-            if (hidden ? archiveAll && ALL.equals(tab) : shows(tab, category)) unread.merge(tab, 1, Integer::sum);
+            if (shows(tab, category)) unread.merge(tab, 1, Integer::sum);
         }
     }
 

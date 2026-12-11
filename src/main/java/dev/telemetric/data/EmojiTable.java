@@ -18,7 +18,22 @@ public record EmojiTable(List<Category> categories) {
 
     static final EmojiTable EMPTY = new EmojiTable(List.of());
 
-    public record Emoji(String code, String glyph) {}
+    /**
+     * {@code code}: the main code (shown and inserted by the picker). {@code aliases}: optional extra codes
+     * ({@code "aliases": [":smile2:"]}) that still turn into the same glyph, e.g. an emoji's old code after a rename.
+     */
+    public record Emoji(String code, String glyph, List<String> aliases) {
+        public Emoji(String code, String glyph) { this(code, glyph, List.of()); }
+
+        /** The main code followed by the aliases. */
+        public List<String> allCodes() {
+            if (aliases.isEmpty()) return List.of(code);
+            List<String> all = new ArrayList<>(aliases.size() + 1);
+            all.add(code);
+            all.addAll(aliases);
+            return all;
+        }
+    }
 
     /** {@code icon}: texture path for the picker rail, or empty (then the first emoji is the icon). */
     public record Category(String name, String icon, List<Emoji> emojis) {}
@@ -30,16 +45,17 @@ public record EmojiTable(List<Category> categories) {
             for (JsonObject e : JsonFields.objects(c, "emojis")) {
                 String code = JsonFields.str(e, "code");
                 String glyph = JsonFields.str(e, "glyph");
-                if (!code.isEmpty() && !glyph.isEmpty()) emojis.add(new Emoji(code, glyph));
+                if (!code.isEmpty() && !glyph.isEmpty()) emojis.add(new Emoji(code, glyph, List.copyOf(JsonFields.strings(e, "aliases"))));
             }
             if (!emojis.isEmpty()) categories.add(new Category(JsonFields.str(c, "name"), JsonFields.str(c, "icon"), List.copyOf(emojis)));
         }
         return new EmojiTable(List.copyOf(categories));
     }
 
-    /** The emoji typed as {@code code}, or null. */
+    /** The emoji typed as {@code code} (main code first, then aliases), or null. */
     public Emoji byCode(String code) {
         for (Category c : categories) for (Emoji e : c.emojis()) if (e.code().equals(code)) return e;
+        for (Category c : categories) for (Emoji e : c.emojis()) if (e.aliases().contains(code)) return e;
         return null;
     }
 
@@ -49,18 +65,18 @@ public record EmojiTable(List<Category> categories) {
      * our server), where it can't do the conversion itself.
      */
     public String replaceCodes(String text) {
-        List<Emoji> byLength = new ArrayList<>();
-        for (Category c : categories) byLength.addAll(c.emojis());
+        List<String[]> byLength = new ArrayList<>(); // {code, glyph}, aliases included
+        for (Category c : categories) for (Emoji e : c.emojis()) for (String code : e.allCodes()) byLength.add(new String[]{code, e.glyph()});
         if (byLength.isEmpty() || text.isEmpty()) return text;
-        byLength.sort((a, b) -> b.code().length() - a.code().length());
+        byLength.sort((a, b) -> b[0].length() - a[0].length());
         StringBuilder out = new StringBuilder(text.length());
         int i = 0;
         outer:
         while (i < text.length()) {
-            for (Emoji e : byLength) {
-                if (text.startsWith(e.code(), i)) {
-                    out.append(e.glyph());
-                    i += e.code().length();
+            for (String[] e : byLength) {
+                if (text.startsWith(e[0], i)) {
+                    out.append(e[1]);
+                    i += e[0].length();
                     continue outer;
                 }
             }

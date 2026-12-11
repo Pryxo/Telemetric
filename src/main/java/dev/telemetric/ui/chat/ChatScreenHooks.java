@@ -59,6 +59,7 @@ public final class ChatScreenHooks {
         renderTabBar(graphics, mouseX, mouseY, chat);
         var window = Minecraft.getInstance().getWindow();
         EmojiPicker.render(graphics, mouseX, mouseY, chat, window.getGuiScaledWidth(), window.getGuiScaledHeight());
+        EmojiAutocomplete.render(graphics, mouseX, mouseY, chat, window.getGuiScaledWidth());
     }
 
     private static void renderTabBar(GuiGraphicsExtractor graphics, int mouseX, int mouseY, ChatModule chat) {
@@ -185,6 +186,7 @@ public final class ChatScreenHooks {
     public static boolean mouseClicked(double mouseX, double mouseY, int button) {
         ChatModule chat = chat();
         if (chat == null || !chat.isEnabled()) return false;
+        if (EmojiAutocomplete.mouseClicked(mouseX, mouseY, button)) return true;
         boolean pickerWasOpen = EmojiPicker.isOpen();
         if (EmojiPicker.mouseClicked(chat, mouseX, mouseY, button)) return true;
         if (pickerWasOpen && button == MouseButton.RIGHT) return false; // the click only closed the picker
@@ -205,6 +207,7 @@ public final class ChatScreenHooks {
     public static boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         ChatModule chat = chat();
         if (chat == null) return false;
+        if (EmojiAutocomplete.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (EmojiPicker.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (!chat.showsTabBar()) return false;
         int y = top(), h = barHeight();
@@ -219,6 +222,7 @@ public final class ChatScreenHooks {
         ChatModule chat = chat();
         if (chat == null) return false;
         if (EmojiPicker.isOpen()) return EmojiPicker.keyPressed(chat, key, modifiers);
+        if (EmojiAutocomplete.keyPressed(chat, key)) return true;
         if (key != InputUtil.KEY_LEFT && key != InputUtil.KEY_RIGHT) return false;
         if (!chat.showsTabBar() || !chat.switchHoldHeld()) return false;
         if (key == InputUtil.KEY_LEFT) chat.cycleTab(-1);
@@ -236,6 +240,7 @@ public final class ChatScreenHooks {
     public static void onClosed() {
         ChatModule chat = chat();
         EmojiPicker.onChatClosed(chat);
+        EmojiAutocomplete.onChatClosed();
     }
 
     /** Returns true if the message was queued (so don't send it now). */

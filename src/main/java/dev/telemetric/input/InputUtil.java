@@ -49,6 +49,26 @@ public final class InputUtil {
         Minecraft.getInstance().keyboardHandler.setClipboard(text);
     }
 
+    /** True if a key event's GLFW modifier bits include Ctrl. */
+    public static boolean isCtrl(int modifiers) {
+        return (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
+    }
+
+    /**
+     * Ctrl+C / Ctrl+X / Ctrl+V for a single-line field whose caret sits at the end: C copies the whole value, X copies
+     * it and clears, V appends the clipboard (line breaks and tabs become spaces). Returns the new text, or null if
+     * the key isn't one of them. Callers still apply their own character filter and max length.
+     */
+    public static String clipboardEdit(int key, int modifiers, String value) {
+        if (!isCtrl(modifiers)) return null;
+        if (key == KEY_C || key == KEY_X) {
+            if (!value.isEmpty()) setClipboard(value);
+            return key == KEY_X ? "" : value;
+        }
+        if (key == KEY_V) return value + getClipboard().replaceAll("[\\r\\n\\t]", " ");
+        return null;
+    }
+
     public static boolean isShiftDown() {
         return isKeyDown(KEY_LSHIFT) || isKeyDown(KEY_RSHIFT);
     }

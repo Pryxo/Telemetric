@@ -103,6 +103,7 @@ public final class StashAdapter {
             if (k == GLFW.GLFW_KEY_ENTER || k == GLFW.GLFW_KEY_KP_ENTER) StashOverlay.renameKey(StashOverlay.RenameKey.CONFIRM);
             else if (k == GLFW.GLFW_KEY_ESCAPE) StashOverlay.renameKey(StashOverlay.RenameKey.CANCEL);
             else if (k == GLFW.GLFW_KEY_BACKSPACE) StashOverlay.renameKey(StashOverlay.RenameKey.BACKSPACE);
+            else StashOverlay.clipboardKey(k, key.modifiers());
             return true; // typing mustn't close the screen (E) or trigger slot keys
         }
         if (StashOverlay.isSearchFocused()) {
@@ -110,7 +111,7 @@ public final class StashAdapter {
             else if (k == GLFW.GLFW_KEY_ESCAPE) StashOverlay.searchKey(StashOverlay.SearchKey.CANCEL);
             else if (k == GLFW.GLFW_KEY_BACKSPACE) {
                 StashOverlay.searchKey(key.hasControlDown() ? StashOverlay.SearchKey.CLEAR : StashOverlay.SearchKey.BACKSPACE);
-            }
+            } else StashOverlay.clipboardKey(k, key.modifiers());
             return true; // same as renaming: typed letters mustn't close the screen or hit slots
         }
         if (k == GLFW.GLFW_KEY_F && key.hasControlDown()) {

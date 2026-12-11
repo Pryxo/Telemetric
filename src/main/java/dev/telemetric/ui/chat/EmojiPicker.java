@@ -177,7 +177,7 @@ final class EmojiPicker {
         List<Section> out = new ArrayList<>();
         int y = 0;
         if (!query.isEmpty()) {
-            y = add(out, SEARCH, "Search Results", "", search(table), false, y);
+            y = add(out, SEARCH, "Search Results", "", search(table, query), false, y);
         } else {
             List<Emoji> favs = new ArrayList<>();
             for (String code : favorites) {
@@ -199,7 +199,8 @@ final class EmojiPicker {
         return y + HEADER_H + h + SECTION_GAP;
     }
 
-    private static List<Emoji> search(EmojiTable table) {
+    /** Emojis whose code starts with {@code query} (colons/case ignored), then those containing it. Also Emoji Autocomplete. */
+    static List<Emoji> search(EmojiTable table, String query) {
         String q = plain(query);
         List<Emoji> starts = new ArrayList<>(), contains = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -603,6 +604,9 @@ final class EmojiPicker {
             StringBuilder b = new StringBuilder(query);
             InputUtil.getClipboard().codePoints().filter(c -> c > 32 && c != 127).forEach(b::appendCodePoint);
             setQuery(b.toString());
+        } else if (ctrl && (key == InputUtil.KEY_C || key == InputUtil.KEY_X)) {
+            if (!query.isEmpty()) InputUtil.setClipboard(query);
+            if (key == InputUtil.KEY_X) setQuery("");
         }
         return true; // the chat box doesn't get keys while the picker is open
     }

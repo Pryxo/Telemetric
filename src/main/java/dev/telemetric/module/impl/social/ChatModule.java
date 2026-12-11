@@ -50,7 +50,7 @@ public class ChatModule extends Module implements ChatView {
             "Tabs in the bar ('All' is always there)", () -> TelosData.CHAT.get().tabNames(),
             TelosData.CHAT.get().defaultShown())));
     private final BooleanSetting allChatTab = add(tabsGroup.child(new BooleanSetting("All Chat Tab",
-            "'All' tab shows every message since the game started (hidden server messages too) — never trimmed or cleared", true)));
+            "'All' tab shows every message since the game started (not hidden server messages) — never trimmed or cleared", true)));
     private final MultiChoiceSetting mutedTabs = add(tabsGroup.child(new MultiChoiceSetting("Muted Tabs",
             "Tabs that never show an unread badge", ChatModule::allTabNames, Set.of())));
     private final KeybindSetting switchHoldKey = add(tabsGroup.child(new KeybindSetting("Switch Hold Key",
@@ -84,6 +84,8 @@ public class ChatModule extends Module implements ChatView {
 
     private final BooleanSetting emojiButton = add(new BooleanSetting("Emoji Button",
             "Emoji icon at the right end of the chat box: opens a picker with every Telos emoji (search, favorites)", true));
+    private final BooleanSetting emojiAutocomplete = add(new BooleanSetting("Emoji Autocomplete",
+            "Typing : at the start of a word lists matching emojis above the chat box (↑/↓ select, Tab/Enter insert, Esc hide)", true));
     /** Hidden: favorite emoji codes, space-separated, in the order they were added. */
     private final TextSetting emojiFavorites = add(new TextSetting("Emoji Favorites", "", "", 4000)
             .filter(c -> c >= 32 && c != 127).visibleWhen(() -> false)); // keep ' ': it is the separator
@@ -160,6 +162,10 @@ public class ChatModule extends Module implements ChatView {
 
     public boolean showsEmojiButton() {
         return isEnabled() && emojiButton.get();
+    }
+
+    public boolean emojiAutocomplete() {
+        return isEnabled() && emojiAutocomplete.get();
     }
 
     public List<String> emojiFavorites() {
@@ -275,8 +281,8 @@ public class ChatModule extends Module implements ChatView {
 
 
     @Override
-    public String category(String plain) {
-        return tabs.categorize(plain);
+    public String category(String plain, boolean client) {
+        return tabs.categorize(plain, client);
     }
 
     @Override
@@ -299,8 +305,8 @@ public class ChatModule extends Module implements ChatView {
     }
 
     @Override
-    public void onNewLine(String plain, String category, boolean hidden) {
-        if (showsTabBar() && plain.codePoints().anyMatch(Character::isLetterOrDigit)) tabs.countNew(category, hidden); // spacer lines don't count
+    public void onNewLine(String plain, String category) {
+        if (showsTabBar() && plain.codePoints().anyMatch(Character::isLetterOrDigit)) tabs.countNew(category); // spacer lines don't count
     }
 
 

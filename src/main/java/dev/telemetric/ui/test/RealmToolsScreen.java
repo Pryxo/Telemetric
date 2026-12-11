@@ -1185,8 +1185,12 @@ public class RealmToolsScreen extends Screen {
             } else if (key == InputUtil.KEY_ENTER) {
                 searchFocused = false;
                 if (tab == Tab.ITEMS && selectedItem == null && !shown.isEmpty()) selectedItem = shown.getFirst();
-            } else if (ctrl && key == InputUtil.KEY_V) {
-                append(InputUtil.getClipboard().replaceAll("[\\r\\n\\t]", " "));
+            } else {
+                String clip = InputUtil.clipboardEdit(key, event.modifiers(), query);
+                if (clip != null) {
+                    if (clip.isEmpty()) setQuery("");
+                    else append(clip.substring(query.length()));
+                }
             }
             return true;
         }

@@ -53,8 +53,16 @@ public final class DamageColors {
         return toggle.get();
     }
 
+    /** Number of coloured tiers (50+ … 1k+); tier 0 (below 50) has none. */
+    public static final int TIERS = DamageTiers.TOP;
+
+    /** The fixed default colour of a tier (1..{@link #TIERS}) as a ramp: solid, or the moving shiny cycle at 1k+. */
+    public static ColorRamp defaultRamp(int tier) {
+        return tier >= DamageTiers.TOP ? ShinyColors.RAMP : ColorRamp.solid(DamageTiers.color(tier));
+    }
+
     /** "50+", "100+" … "1k+". */
-    private static String label(int tier) {
+    public static String label(int tier) {
         int min = DamageTiers.min(tier);
         return (min >= 1000 ? (min / 1000) + "k" : Integer.toString(min)) + "+";
     }
@@ -70,16 +78,6 @@ public final class DamageColors {
     /** The raw damage tier of an amount (0 below 50, {@code DamageTiers.TOP} at 1k+). */
     public static int tierOf(double amount) {
         return DamageTiers.tier(amount);
-    }
-
-    /**
-     * The fixed default damage scale applied to any number (e.g. a level: 50 = soft green, 100 = green, …), or null
-     * below the first tier (50).
-     */
-    public static ColorRamp scale(double value) {
-        int tier = DamageTiers.tier(value);
-        if (tier <= 0) return null;
-        return tier >= DamageTiers.TOP ? ShinyColors.RAMP : ColorRamp.solid(DamageTiers.color(tier));
     }
 
     /** The tier the colours apply to: the hit's tier while the toggle is on, else 0. */
