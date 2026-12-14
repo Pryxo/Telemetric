@@ -1,9 +1,14 @@
 package dev.telemetric.data;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * {@code tables/emojis.json}: the Telos chat emojis (from the /wiki Emoji page), in their wiki categories. {@code code}
@@ -13,6 +18,10 @@ import java.util.List;
  * <p>{@code tables/modEmojis.json} uses the same format for client-side mod emojis: the server leaves their
  * codes as text and the client turns them into the glyph ({@code ChatHudAdapter#modEmojis}). A category may name an
  * {@code icon} texture (path in {@code assets/telemetric/}) for the picker rail.
+ *
+ * <p>Instead of a {@code glyph} an entry may name an {@code image} (PNG path in
+ * {@code assets/telemetric/textures/emoji/}, e.g. {@code "custom/pog.png"}): the build ({@code generateEmojiFont})
+ * gives it a free character and a font provider and writes the image &rarr; glyph map read here.
  */
 public record EmojiTable(List<Category> categories) {
 
@@ -38,6 +47,24 @@ public record EmojiTable(List<Category> categories) {
     /** {@code icon}: texture path for the picker rail, or empty (then the first emoji is the icon). */
     public record Category(String name, String icon, List<Emoji> emojis) {}
 
+    /** Image &rarr; glyph map written by the build ({@code generateEmojiFont}); empty if missing. */
+    private static volatile Map<String, String> imageGlyphs;
+
+    private static Map<String, String> imageGlyphs() {
+        Map<String, String> m = imageGlyphs;
+        if (m != null) return m;
+        Map<String, String> out = new java.util.HashMap<>();
+        try (InputStream in = EmojiTable.class.getResourceAsStream("/assets/telemetric/emoji_images.json")) {
+            if (in != null) {
+                JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                for (String k : o.keySet()) out.put(k, JsonFields.str(o, k));
+            }
+        } catch (Exception ignored) {
+            // no image emojis then
+        }
+        return imageGlyphs = Map.copyOf(out);
+    }
+
     static EmojiTable parse(JsonObject root) {
         List<Category> categories = new ArrayList<>();
         for (JsonObject c : JsonFields.objects(root, "categories")) {
@@ -45,6 +72,9 @@ public record EmojiTable(List<Category> categories) {
             for (JsonObject e : JsonFields.objects(c, "emojis")) {
                 String code = JsonFields.str(e, "code");
                 String glyph = JsonFields.str(e, "glyph");
+                // image emoji: glyph assigned at build time; an image this jar doesn't ship is skipped
+                if (glyph.isEmpty() && !JsonFields.str(e, "image").isEmpty())
+                    glyph = imageGlyphs().getOrDefault(JsonFields.str(e, "image").replace('\\', '/'), "");
                 if (!code.isEmpty() && !glyph.isEmpty()) emojis.add(new Emoji(code, glyph, List.copyOf(JsonFields.strings(e, "aliases"))));
             }
             if (!emojis.isEmpty()) categories.add(new Category(JsonFields.str(c, "name"), JsonFields.str(c, "icon"), List.copyOf(emojis)));

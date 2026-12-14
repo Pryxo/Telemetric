@@ -26,7 +26,68 @@ dependencies {
 	include(implementation("org.jcodec:jcodec:0.2.5"))
 }
 
+// Image emojis: a modEmojis.json entry with "image": "custom/foo.png" (a PNG in assets/telemetric/textures/emoji/)
+// instead of a "glyph" gets a free character (U+F700…U+F8FF) and a font provider here, at build time.
+// Output: the full font file (static providers + generated ones) and image -> glyph map. See docs/social.md.
+def emojiFontSrc = file("src/main/resources/assets/minecraft/font/default.json")
+def emojiTableSrc = file("data/tables/modEmojis.json")
+def emojiTexDir = file("src/main/resources/assets/telemetric/textures/emoji")
+def emojiGenDir = layout.buildDirectory.dir("generated/emojiFont")
+def generateEmojiFont = tasks.register("generateEmojiFont") {
+	inputs.file(emojiFontSrc)
+	inputs.file(emojiTableSrc).optional()
+	inputs.dir(emojiTexDir).optional()
+	outputs.dir(emojiGenDir)
+	doLast {
+		def out = emojiGenDir.get().asFile
+		out.deleteDir()
+		def images = new TreeSet<String>()
+		if (emojiTableSrc.exists()) {
+			def table = new groovy.json.JsonSlurper().parse(emojiTableSrc, "UTF-8")
+			table.categories?.each { c ->
+				c.emojis?.each { e ->
+					def img = e.image as String
+					if (img && !e.glyph) images << img.replace('\\', '/')
+				}
+			}
+		}
+		final int first = 0xF700, last = 0xF8FF
+		if (images.size() > last - first + 1) throw new GradleException("Too many image emojis (max ${last - first + 1})")
+		def map = [:]
+		def providers = []
+		int cp = first
+		images.each { img ->
+			def png = new File(emojiTexDir, img)
+			if (!png.isFile()) throw new GradleException("modEmojis.json: image emoji '${img}' not found at ${png}")
+			def ch = String.format("\\u%04x", cp)
+			map[img] = ch
+			providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${img}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${ch}\"]}"
+			cp++
+		}
+		def font = emojiFontSrc.getText("UTF-8")
+		if (!providers.isEmpty()) {
+			int end = font.lastIndexOf(']')
+			int prev = end - 1
+			while (prev >= 0 && Character.isWhitespace(font.charAt(prev))) prev--
+			def sep = font.charAt(prev) == ('[' as char) ? "\n" : ",\n"
+			font = font.substring(0, prev + 1) + sep + providers.join(",\n") + "\n  " + font.substring(end)
+		}
+		def fontOut = new File(out, "assets/minecraft/font/default.json")
+		fontOut.parentFile.mkdirs()
+		fontOut.setText(font, "UTF-8")
+		def mapOut = new File(out, "assets/telemetric/emoji_images.json")
+		mapOut.parentFile.mkdirs()
+		mapOut.setText("{\n" + map.collect { k, v -> "  \"${k}\": \"${v}\"" }.join(",\n") + "\n}\n", "UTF-8")
+	}
+}
+
 processResources {
+	dependsOn generateEmojiFont
+	// the generated font file (static providers + image emojis) replaces the source one
+	def staticFont = emojiFontSrc.canonicalPath
+	filesMatching("assets/minecraft/font/default.json") { if (it.file.canonicalPath == staticFont) it.exclude() }
+	from(emojiGenDir)
+
 	def props = [
 		"version"          : project.version,
 		"minecraft_version": project.minecraft_version,

@@ -64,6 +64,9 @@ public class PartyModule extends Module {
     private final ModeSetting onSummon = add(new ModeSetting("When Summoned",
             "Teleport: follow right away. Ask: a chat link to click. Ignore: only a chat line",
             FOLLOW, FOLLOW, ASK, IGNORE));
+    private final BooleanSetting tpInMenu = add(new BooleanSetting("Teleport In Menus",
+            "With When Summoned = Teleport, follow a summon even while a menu is open (off: [Teleport] chat link)",
+            false).visibleWhen(() -> onSummon.is(FOLLOW)));
     private final BooleanSetting switchRegion = add(new BooleanSetting("Switch Region",
             "Follow a summon into another region (picks it in /locations)", true));
     private final BooleanSetting shareStatus = add(new BooleanSetting("Share Status",
@@ -168,9 +171,10 @@ public class PartyModule extends Module {
             post(s.from() + " summoned the party to §f" + where + "§7 (ignored: Party → When Summoned).");
             return;
         }
-        // Never auto-teleport out of an open menu, a dungeon or a boss fight: fall back to the Ask link.
+        // Never auto-teleport out of a dungeon or a boss fight (or an open menu unless Teleport In Menus): Ask link.
         boolean nearBoss = askNearBoss.get() && !BossStageAdapter.scan(bossRange.get()).isEmpty();
-        if (onSummon.is(ASK) || PlayerAdapter.isScreenOpen() || DungeonAdapter.isInDungeon() || nearBoss) {
+        boolean menuBlocks = PlayerAdapter.isScreenOpen() && !tpInMenu.get();
+        if (onSummon.is(ASK) || menuBlocks ||DungeonAdapter.isInDungeon() || nearBoss) {
             String text = s.from() + " summons the party to " + where + ". ";
             String link = "[Teleport]";
             long until = System.currentTimeMillis() + ASK_MS;
