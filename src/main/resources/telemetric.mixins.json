@@ -29,6 +29,7 @@
 		"EditBoxMixin",
 		"EquipmentAssetManagerMixin",
 		"FontAnimatedColorMixin",
+		"FontEmojiFrameMixin",
 		"GameRendererMixin",
 		"GuiAccessor",
 		"GuiGraphicsExtractorAccessor",

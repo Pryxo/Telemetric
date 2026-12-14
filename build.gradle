@@ -26,9 +26,11 @@ dependencies {
 	include(implementation("org.jcodec:jcodec:0.2.5"))
 }
 
-// Image emojis: a modEmojis.json entry with "image": "custom/foo.png" (a PNG in assets/telemetric/textures/emoji/)
-// instead of a "glyph" gets a free character (U+F700…U+F8FF) and a font provider here, at build time.
-// Output: the full font file (static providers + generated ones) and image -> glyph map. See docs/social.md.
+// Image emojis: a modEmojis.json entry with "image": "custom/foo.png" (or an animated "custom/foo.gif"; path in
+// assets/telemetric/textures/emoji/) instead of a "glyph" gets free characters (U+F700…U+F8FF, one per GIF frame)
+// and a font provider here, at build time. A GIF becomes a frame strip PNG (frames composed, max 64, max 32 px high);
+// data/EmojiImages + mixin/FontEmojiFrameMixin swap its first character for the current frame while drawing.
+// Output: the full font file (static providers + generated ones), the strips and the image map. See docs/data.md.
 def emojiFontSrc = file("src/main/resources/assets/minecraft/font/default.json")
 def emojiTableSrc = file("data/tables/modEmojis.json")
 def emojiTexDir = file("src/main/resources/assets/telemetric/textures/emoji")
@@ -51,18 +53,109 @@ def generateEmojiFont = tasks.register("generateEmojiFont") {
 				}
 			}
 		}
-		final int first = 0xF700, last = 0xF8FF
-		if (images.size() > last - first + 1) throw new GradleException("Too many image emojis (max ${last - first + 1})")
+
+		// GIF -> [frames (BufferedImage, all the same size), delays ms]
+		def readGif = { File f ->
+			def reader = javax.imageio.ImageIO.getImageReadersByFormatName("gif").next()
+			def iis = javax.imageio.ImageIO.createImageInputStream(f)
+			try {
+				reader.setInput(iis, false)
+				int n = reader.getNumImages(true)
+				int W = -1, H = -1
+				def sm = reader.getStreamMetadata()
+				if (sm != null) {
+					def lsd = sm.getAsTree("javax_imageio_gif_stream_1.0").getElementsByTagName("LogicalScreenDescriptor")
+					if (lsd.length > 0) {
+						W = lsd.item(0).getAttribute("logicalScreenWidth") as int
+						H = lsd.item(0).getAttribute("logicalScreenHeight") as int
+					}
+				}
+				def frames = [], delays = []
+				def canvas = null
+				for (int i = 0; i < n; i++) {
+					def img = reader.read(i)
+					def meta = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0")
+					def desc = meta.getElementsByTagName("ImageDescriptor").item(0)
+					int x = desc.getAttribute("imageLeftPosition") as int, y = desc.getAttribute("imageTopPosition") as int
+					def gces = meta.getElementsByTagName("GraphicControlExtension")
+					String disposal = gces.length > 0 ? gces.item(0).getAttribute("disposalMethod") : "none"
+					int delay = gces.length > 0 ? (gces.item(0).getAttribute("delayTime") as int) * 10 : 100
+					if (canvas == null) {
+						if (W <= 0 || H <= 0) { W = img.width; H = img.height }
+						canvas = new java.awt.image.BufferedImage(W, H, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+					}
+					def before = null
+					if (disposal == "restoreToPrevious") {
+						before = new java.awt.image.BufferedImage(W, H, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+						before.createGraphics().with { drawImage(canvas, 0, 0, null); dispose() }
+					}
+					canvas.createGraphics().with { drawImage(img, x, y, null); dispose() }
+					def frame = new java.awt.image.BufferedImage(W, H, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+					frame.createGraphics().with { drawImage(canvas, 0, 0, null); dispose() }
+					frames << frame
+					delays << (delay <= 10 ? 100 : delay) // browsers treat 0/10 ms as 100 ms
+					if (disposal == "restoreToBackgroundColor") {
+						canvas.createGraphics().with {
+							setComposite(java.awt.AlphaComposite.Clear)
+							fillRect(x, y, img.width, img.height)
+							dispose()
+						}
+					} else if (before != null) {
+						canvas = before
+					}
+				}
+				return [frames, delays]
+			} finally {
+				reader.dispose()
+				iis.close()
+			}
+		}
+
+		final int first = 0xF700, last = 0xF8FF, maxFrames = 64, maxHeight = 32
 		def map = [:]
 		def providers = []
 		int cp = first
 		images.each { img ->
-			def png = new File(emojiTexDir, img)
-			if (!png.isFile()) throw new GradleException("modEmojis.json: image emoji '${img}' not found at ${png}")
-			def ch = String.format("\\u%04x", cp)
-			map[img] = ch
-			providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${img}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${ch}\"]}"
-			cp++
+			if (!(img ==~ /[a-z0-9_.\/-]+/)) throw new GradleException("modEmojis.json: image emoji '${img}': use only lowercase letters, digits, _ - . / in the path")
+			def file = new File(emojiTexDir, img)
+			if (!file.isFile()) throw new GradleException("modEmojis.json: image emoji '${img}' not found at ${file}")
+			if (img.endsWith(".gif")) {
+				def (frames, delays) = readGif(file)
+				if (frames.isEmpty()) throw new GradleException("modEmojis.json: GIF '${img}' has no frames")
+				if (frames.size() > maxFrames) { // keep every k-th frame, add up the delays
+					int k = (int) Math.ceil(frames.size() / (double) maxFrames)
+					def f2 = [], d2 = []
+					for (int i = 0; i < frames.size(); i += k) {
+						f2 << frames[i]
+						d2 << delays.subList(i, Math.min(i + k, delays.size())).sum()
+					}
+					frames = f2; delays = d2
+				}
+				int w = frames[0].width, h = frames[0].height
+				if (h > maxHeight) { w = Math.max(1, Math.round(w * maxHeight / (double) h) as int); h = maxHeight }
+				def strip = new java.awt.image.BufferedImage(w * frames.size(), h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+				def g = strip.createGraphics()
+				frames.eachWithIndex { f, i ->
+					def scaled = (f.width == w && f.height == h) ? f : f.getScaledInstance(w, h, java.awt.Image.SCALE_AREA_AVERAGING)
+					g.drawImage(scaled, i * w, 0, null)
+				}
+				g.dispose()
+				if (cp + frames.size() - 1 > last) throw new GradleException("Too many image emoji frames (max ${last - first + 1} characters)")
+				def stripPath = img.substring(0, img.length() - 4) + ".frames.png"
+				def stripFile = new File(out, "assets/telemetric/textures/emoji/" + stripPath)
+				stripFile.parentFile.mkdirs()
+				javax.imageio.ImageIO.write(strip, "png", stripFile)
+				def chars = (0..<frames.size()).collect { String.format("\\u%04x", cp + it) }.join("")
+				providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${stripPath}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${chars}\"]}"
+				map[img] = "{\"glyph\": \"${String.format("\\u%04x", cp)}\", \"delays\": [${delays.join(", ")}]}"
+				cp += frames.size()
+			} else {
+				if (cp > last) throw new GradleException("Too many image emoji frames (max ${last - first + 1} characters)")
+				def ch = String.format("\\u%04x", cp)
+				providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${img}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${ch}\"]}"
+				map[img] = "{\"glyph\": \"${ch}\"}"
+				cp++
+			}
 		}
 		def font = emojiFontSrc.getText("UTF-8")
 		if (!providers.isEmpty()) {
@@ -77,7 +170,7 @@ def generateEmojiFont = tasks.register("generateEmojiFont") {
 		fontOut.setText(font, "UTF-8")
 		def mapOut = new File(out, "assets/telemetric/emoji_images.json")
 		mapOut.parentFile.mkdirs()
-		mapOut.setText("{\n" + map.collect { k, v -> "  \"${k}\": \"${v}\"" }.join(",\n") + "\n}\n", "UTF-8")
+		mapOut.setText("{\n" + map.collect { k, v -> "  \"${k}\": ${v}" }.join(",\n") + "\n}\n", "UTF-8")
 	}
 }
 
@@ -87,6 +180,8 @@ processResources {
 	def staticFont = emojiFontSrc.canonicalPath
 	filesMatching("assets/minecraft/font/default.json") { if (it.file.canonicalPath == staticFont) it.exclude() }
 	from(emojiGenDir)
+	// GIF emojis ship as their generated frame strips only
+	exclude("assets/telemetric/textures/emoji/**/*.gif")
 
 	def props = [
 		"version"          : project.version,
