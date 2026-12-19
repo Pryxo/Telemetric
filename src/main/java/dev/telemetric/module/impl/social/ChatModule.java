@@ -1,6 +1,7 @@
 package dev.telemetric.module.impl.social;
 
 import dev.telemetric.Telemetric;
+import dev.telemetric.api.PartyClient;
 import dev.telemetric.chat.Callouts;
 import dev.telemetric.chat.ChatBus;
 import dev.telemetric.chat.ChatChannels;
@@ -96,7 +97,10 @@ public class ChatModule extends Module implements ChatView {
     private final TextSetting emojiButtonOffset = add(new TextSetting("Emoji Button Offset", "", "", 32)
             .visibleWhen(() -> false));
 
+    static final String PARTY_MODE = "party";
     private final ChatTabs tabs = new ChatTabs(Callouts::isCallout);
+    /** {@code /chat party}: every typed message goes to the encrypted party chat until another {@code /chat <mode>}. */
+    private boolean partyMode;
     private final ChatChannels channels = new ChatChannels(new ChatChannels.Server() {
         @Override public void command(String command) { PlayerAdapter.sendCommand(command); }
         @Override public void chat(String message) { PlayerAdapter.sendChat(message); }
@@ -114,6 +118,9 @@ public class ChatModule extends Module implements ChatView {
                 return true;
             });
         }
+        // /chat party: client-side party mode (typed messages go to party chat). Any other /chat <mode> leaves it
+        // and goes to the server as usual.
+        ClientCommandAdapter.greedy("chat", List.of(ChatChannels.DEFAULT, "guild", "group", PARTY_MODE), this::onChatCommand);
         syncOn(this::sync, tabsGroup, shownTabs, allChatTab, mutedTabs, history, censorGuild, censorGroupChat);
     }
 
@@ -236,6 +243,7 @@ public class ChatModule extends Module implements ChatView {
         String before = tabs.active();
         if (!tabs.open(tab)) return;
         String channel = tabs.channelOf(tab);
+        if (!channel.isEmpty()) leavePartyMode(); // the tab picks the chat mode now
         if (!channel.isEmpty()) channels.switchTo(channel, now());
         else if (!tabs.channelOf(before).isEmpty()) channels.switchTo(ChatChannels.DEFAULT, now());
         ChatHudAdapter.refresh();
@@ -260,13 +268,50 @@ public class ChatModule extends Module implements ChatView {
             Toasts.error("Leave the " + tabs.active() + " tab to switch chat mode (or use /ac /gc /grc)");
             return;
         }
+        leavePartyMode();
         channels.toggle(channel, now());
+    }
+
+    /** {@code /chat <mode>}. Returns true if handled here ({@code party}), false to send it to the server. */
+    private boolean onChatCommand(String text) {
+        if (!isEnabled()) return false;
+        String mode = text.trim().toLowerCase(Locale.ROOT);
+        if (!mode.equals(PARTY_MODE)) {
+            leavePartyMode();
+            return false;
+        }
+        if (!tabs.channelOf(tabs.active()).isEmpty()) {
+            ChatAdapter.post(ChatStyle.reply("Leave the " + tabs.active() + " tab to switch to party chat."));
+            return true;
+        }
+        if (PartyClient.party() == null) {
+            ChatAdapter.post(ChatStyle.reply("You are not in a party. §f/tmpi <player>§7 invites someone."));
+            return true;
+        }
+        partyMode = true;
+        ChatAdapter.post(ChatStyle.reply("Chat mode: §fParty§7. Your messages go to your party (§f/chat default§7 to leave)."));
+        return true;
+    }
+
+    public boolean isPartyMode() {
+        return partyMode;
+    }
+
+    private void leavePartyMode() {
+        if (!partyMode) return;
+        partyMode = false;
+        ChatAdapter.post(ChatStyle.reply("Left party chat mode."));
     }
 
     /** {@code ui/chat/ChatScreenHooks}: a message typed in the chat box. Returns true if it was handled (queued). */
     public boolean onTyped(String message) {
         if (!isEnabled() || message.startsWith("/")) return false;
-        if (tabs.isPartyTab(tabs.active())) { // Party tab: encrypted party chat through the Telemetric server
+        if (partyMode && PartyClient.party() == null) { // the party ended: don't leak this message into public chat
+            partyMode = false;
+            ChatAdapter.post(ChatStyle.reply("You are not in a party anymore, so party chat mode is off. Message not sent."));
+            return true;
+        }
+        if (partyMode || tabs.isPartyTab(tabs.active())) { // encrypted party chat through the Telemetric server
             Telemetric.get().modules().get(PartyModule.class).sendChat(message, line -> ChatAdapter.post(ChatStyle.reply(line)));
             return true;
         }

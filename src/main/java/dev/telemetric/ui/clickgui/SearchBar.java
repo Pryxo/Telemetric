@@ -61,10 +61,11 @@ public class SearchBar extends UIComponent {
         int radius = ctx.radius();
 
         if (ctx.themes().shadows()) r.shadow(x, y, width, height, radius, p.shadow(), Layout.SHADOW_SIZE);
-        r.roundedRect(x, y, width, height, radius, ColorUtil.lerp(p.panel(), p.surfaceHover(), h * 0.5));
-        r.outline(x, y, width, height, ColorUtil.lerp(p.border(), p.accent(), Math.max(f, query.isEmpty() ? 0 : 0.5)));
-        // the accent underline grows from the centre while focused
-        int lineW = (int) Math.round((width - 4) * f);
+        // rounded border: border-coloured shape with the fill inset by 1, so the outline follows the corners
+        r.roundedRect(x, y, width, height, radius, ColorUtil.lerp(p.border(), p.accent(), Math.max(f, query.isEmpty() ? 0 : 0.5)));
+        r.roundedRect(x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), ColorUtil.lerp(p.panel(), p.surfaceHover(), h * 0.5));
+        // the accent underline grows from the centre while focused (kept clear of the rounded corners)
+        int lineW = (int) Math.round((width - 2 * Math.max(2, radius)) * f);
         if (lineW > 0) r.gradientH(x + (width - lineW) / 2, y + height - 1, lineW, 1, p.accent(), p.accentAlt());
 
         int iconColor = ColorUtil.lerp(p.textMuted(), p.accent(), Math.max(f, query.isEmpty() ? 0 : 1));
@@ -81,7 +82,7 @@ public class SearchBar extends UIComponent {
             tx += r.textWidth(shown);
             // clear button
             boolean overClear = overClear(mouseX, mouseY);
-            r.text("×", x + width - 10, ty, overClear ? p.text() : p.textMuted());
+            Icons.close(r, x + width - 8, y + height / 2, overClear ? p.text() : p.textMuted());
             if (overClear) ctx.requestTooltip(this, "Clear search");
         }
         boolean caretOn = focused && ((System.currentTimeMillis() - caretTime) / Durations.CARET_BLINK) % 2 == 0;

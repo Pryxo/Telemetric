@@ -34,7 +34,10 @@ public final class UpdateNotice {
         if (DISCORD != null) download.hover(ChatText.of().add(DISCORD, t)).url(DISCORD);
         download.add("!", t);
 
-        List<ChatText> body = List.of(title, wheel, versions, adapt, download);
+        ChatText ignore = ChatText.of().add("[ɪɢɴᴏʀᴇ]", t, ChatText.UNDERLINED)
+                .hover(ChatText.of().add("Skip this version, remind me on the next one", t)).run("/tm ignore-update");
+
+        List<ChatText> body = List.of(title, wheel, versions, adapt, download, ignore);
         for (ChatText line : body) line.center().tag(ChatStyle.TAG);
         List<ChatText> out = new java.util.ArrayList<>();
         out.add(ChatText.divider(g).tag(ChatStyle.TAG)); // fills the chat width when posted

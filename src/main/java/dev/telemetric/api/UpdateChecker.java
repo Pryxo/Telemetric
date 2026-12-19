@@ -31,6 +31,9 @@ public final class UpdateChecker {
 
     private static volatile Release newer;
     private static volatile boolean started;
+    /** Version the user skipped with "Ignore" in the update block; not announced again until a newer one exists. */
+    private static final java.nio.file.Path IGNORED_FILE =
+            dev.telemetric.config.ModPaths.SETTINGS.resolve("ignored_update.txt");
 
     private UpdateChecker() {}
 
@@ -55,7 +58,7 @@ public final class UpdateChecker {
             // The running jar's own suffix (-dev, -beta, …) never makes it older than the same-numbered release:
             // 1.0.2-dev is a build of 1.0.2, so only a higher number counts as an update.
             String currentBase = current.split("[+-]", 2)[0];
-            if (best != null && compare(best.version(), currentBase) > 0) {
+            if (best != null && compare(best.version(), currentBase) > 0 && !best.version().equals(ignored())) {
                 newer = best;
                 Telemetric.LOGGER.info("Update available: {} -> {}", current, best.version());
             }
@@ -64,6 +67,29 @@ public final class UpdateChecker {
             Telemetric.LOGGER.warn("Update check failed: {}", e.toString());
             return null;
         });
+    }
+
+    /** Skips the current newer release: no more notices until a release newer than it appears. */
+    public static synchronized Release ignore() {
+        Release r = newer;
+        if (r == null) return null;
+        try {
+            java.nio.file.Files.createDirectories(IGNORED_FILE.getParent());
+            dev.telemetric.config.AtomicFiles.writeString(IGNORED_FILE, r.version());
+        } catch (Exception e) {
+            Telemetric.LOGGER.warn("Could not save ignored update", e);
+        }
+        newer = null;
+        return r;
+    }
+
+    private static String ignored() {
+        try {
+            return java.nio.file.Files.exists(IGNORED_FILE)
+                    ? java.nio.file.Files.readString(IGNORED_FILE).trim() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Highest version among the non-draft releases (GitHub's order is by date, not version). */

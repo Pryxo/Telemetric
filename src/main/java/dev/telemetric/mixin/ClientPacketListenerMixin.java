@@ -1,11 +1,13 @@
 package dev.telemetric.mixin;
 
 import dev.telemetric.game.BossMenuAdapter;
+import dev.telemetric.game.ClientCommandAdapter;
 import dev.telemetric.game.CombatAdapter;
 import dev.telemetric.game.DungeonAdapter;
 import dev.telemetric.game.ServerInfoAdapter;
 import dev.telemetric.game.StashAdapter;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
@@ -84,5 +86,11 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleContainerSetSlot", at = @At("RETURN"))
     private void telemetric$onContainerSetSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
         StashAdapter.onContainerPacket(packet.getContainerId());
+    }
+
+    /** The server's command tree was rebuilt: add our greedy-command suggestions it would hide. */
+    @Inject(method = "handleCommands", at = @At("RETURN"))
+    private void telemetric$onCommands(ClientboundCommandsPacket packet, CallbackInfo ci) {
+        ClientCommandAdapter.onServerCommands(((ClientPacketListener) (Object) this).getCommands());
     }
 }

@@ -131,6 +131,11 @@ public final class ChatText {
         return replaceLast(s -> new Span(s.text(), s.rgb(), s.styles(), s.hover(), s.suggest(), s.font(), s.sprite(), url));
     }
 
+    /** Clicking the last span runs {@code command} (stored in the url slot as {@code run:<command>}). */
+    public ChatText run(String command) {
+        return url("run:" + command);
+    }
+
     /** Clicking the last span puts {@code text} into the chat box. */
     public ChatText suggest(String text) {
         return replaceLast(s -> new Span(s.text(), s.rgb(), s.styles(), s.hover(), text, s.font(), s.sprite(), s.url()));

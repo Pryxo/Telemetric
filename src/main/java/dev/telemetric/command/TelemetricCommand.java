@@ -30,6 +30,8 @@ import java.util.function.Consumer;
  *   <li>{@code /telemetric ping | fps | tps | coords} print your ping (Tab list), FPS, the server TPS estimated from
  *       the world-time packets, and your coordinates + location.</li>
  *   <li>{@code /telemetric version} prints the mod version.</li>
+ *   <li>{@code /telemetric ignore-update} skips the announced release (the update block's [Ignore] button runs it);
+ *       the next newer release is announced again.</li>
  *   <li>{@code /telemetric update-cache} downloads every shared data table again (Boss / pity loot, rarities,
  *       traits, chat, realms, …), saves it to the cache and reloads it right away.</li>
  *   <li>{@code /telemetric status get} shows your current HeadStatus head status.</li>
@@ -62,6 +64,7 @@ public final class TelemetricCommand {
         ClientCommandAdapter.own(ROOT, "tps", TelemetricCommand::tps);
         ClientCommandAdapter.own(ROOT, "coords", TelemetricCommand::coords);
         ClientCommandAdapter.own(ROOT, "version", TelemetricCommand::version);
+        ClientCommandAdapter.own(ROOT, "ignore-update", TelemetricCommand::ignoreUpdate);
         ClientCommandAdapter.own(ROOT, "update-cache", TelemetricCommand::updateCache);
         ClientCommandAdapter.own(ROOT, "status", TelemetricCommand::statusHelp);
         ClientCommandAdapter.own(ROOT, "status get", TelemetricCommand::statusGet);
@@ -144,6 +147,12 @@ public final class TelemetricCommand {
 
     private static void version(Consumer<String> reply) {
         reply.accept("§6Version: §7" + Telemetric.version());
+    }
+
+    private static void ignoreUpdate(Consumer<String> reply) {
+        var r = dev.telemetric.api.UpdateChecker.ignore();
+        reply.accept(r == null ? "§7No update to ignore."
+                : "§7Ignoring §6v" + r.version() + "§7. You'll be notified again when the next version is out.");
     }
 
     private static void statusHelp(Consumer<String> reply) {

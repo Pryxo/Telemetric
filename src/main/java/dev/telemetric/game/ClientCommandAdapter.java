@@ -1,7 +1,9 @@
 package dev.telemetric.game;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.CommandNode;
 import dev.telemetric.Telemetric;
 import dev.telemetric.chat.ChatStyle;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -12,6 +14,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +33,8 @@ import java.util.function.UnaryOperator;
 public final class ClientCommandAdapter {
 
     private static final Map<String, Predicate<String>> COMMANDS = new ConcurrentHashMap<>();
+    /** Suggestions for a greedy command's first word (it shadows the server's own suggestions). */
+    private static final Map<String, Collection<String>> GREEDY_SUGGESTIONS = new ConcurrentHashMap<>();
     /** Root, then sub-command ("" for the bare root), then handler. */
     private static final Map<String, Map<String, Consumer<Consumer<String>>>> OWN = new ConcurrentHashMap<>();
     /** Own commands with a text argument: root, then sub-command, then handler. */
@@ -37,6 +42,12 @@ public final class ClientCommandAdapter {
     /** Alias to root. {@code /alias …} is built from the same tree as {@code /root …}. */
     private static final Map<String, String> ALIASES = new ConcurrentHashMap<>();
     private static boolean registered;
+    /**
+     * True while {@link #run} forwards a declined greedy command. Our greedy literals then can't be used, so Fabric's
+     * client-command hook in {@code sendCommand} doesn't match them again (that looped until a StackOverflowError,
+     * which also left the typed text in the chat box) and the command goes to the server.
+     */
+    private static boolean forwarding;
 
     private ClientCommandAdapter() {}
 
@@ -44,6 +55,12 @@ public final class ClientCommandAdapter {
     public static synchronized void greedy(String name, Predicate<String> handler) {
         COMMANDS.put(name, handler);
         ensureRegistered();
+    }
+
+    /** Like {@link #greedy(String, Predicate)}, and suggests {@code suggestions} while the first word is typed. */
+    public static synchronized void greedy(String name, Collection<String> suggestions, Predicate<String> handler) {
+        GREEDY_SUGGESTIONS.put(name, List.copyOf(suggestions));
+        greedy(name, handler);
     }
 
     /**
@@ -97,8 +114,18 @@ public final class ClientCommandAdapter {
                 String cmd = e.getKey();
                 Predicate<String> h = e.getValue();
                 dispatcher.register(ClientCommands.literal(cmd)
+                        .requires(src -> !forwarding)
                         .executes(ctx -> run(cmd, h, ""))
                         .then(ClientCommands.argument("message", StringArgumentType.greedyString())
+                                .suggests((ctx, b) -> {
+                                    String typed = b.getRemainingLowerCase();
+                                    if (typed.indexOf(' ') < 0) {
+                                        for (String s : GREEDY_SUGGESTIONS.getOrDefault(cmd, List.of())) {
+                                            if (s.startsWith(typed)) b.suggest(s);
+                                        }
+                                    }
+                                    return b.buildFuture();
+                                })
                                 .executes(ctx -> run(cmd, h, StringArgumentType.getString(ctx, "message")))));
             }
             Set<String> roots = new HashSet<>(OWN.keySet());
@@ -241,7 +268,32 @@ public final class ClientCommandAdapter {
         } catch (RuntimeException e) {
             Telemetric.LOGGER.error("Client command /{} failed", cmd, e);
         }
-        if (!handled) PlayerAdapter.sendCommand(text.isEmpty() ? cmd : cmd + " " + text);
+        if (!handled) {
+            forwarding = true;
+            try {
+                PlayerAdapter.sendCommand(text.isEmpty() ? cmd : cmd + " " + text);
+            } finally {
+                forwarding = false;
+            }
+        }
         return 1;
+    }
+
+    /**
+     * {@code ClientPacketListenerMixin}: the server sent its command tree. Fabric merges our greedy commands into it,
+     * but when the server has a command with the same name (Telos {@code /chat}) our argument node is dropped and only
+     * the server's suggestions show. Adds each missing suggestion as a literal under the server's node instead.
+     */
+    public static <S> void onServerCommands(CommandDispatcher<S> dispatcher) {
+        if (dispatcher == null) return;
+        for (Map.Entry<String, Collection<String>> e : GREEDY_SUGGESTIONS.entrySet()) {
+            CommandNode<S> node = dispatcher.getRoot().getChild(e.getKey());
+            if (node == null) continue;
+            for (String s : e.getValue()) {
+                if (node.getChild(s) != null) continue;
+                // Never runs: Fabric executes the client command first. It only makes the input count as valid.
+                node.addChild(LiteralArgumentBuilder.<S>literal(s).executes(ctx -> 0).build());
+            }
+        }
     }
 }

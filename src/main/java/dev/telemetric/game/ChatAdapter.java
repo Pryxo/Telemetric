@@ -225,6 +225,8 @@ public final class ChatAdapter {
             if (s.hover() != null) style = style.withHoverEvent(new HoverEvent.ShowText(toComponent(s.hover())));
             if (s.url() != null && s.url().startsWith("https://")) {
                 style = style.withClickEvent(new ClickEvent.OpenUrl(java.net.URI.create(s.url())));
+            } else if (s.url() != null && s.url().startsWith("run:/")) {
+                style = style.withClickEvent(new ClickEvent.RunCommand(s.url().substring(5)));
             } else if (s.suggest() != null) {
                 style = style.withClickEvent(new ClickEvent.SuggestCommand(s.suggest()));
             }

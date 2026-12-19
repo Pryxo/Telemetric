@@ -64,15 +64,19 @@ final class PartyCommand {
 
     /**
      * Short roots for the most used party actions: {@code /tmp} (show), {@code /tmpi <player>} (invite),
-     * {@code /tmpa [leader]} (accept), {@code /tmpk <member>} (kick), {@code /tmpl} (leave), {@code /tmpc <message>}
-     * (party chat). Same handlers as
-     * {@code /tm party …}.
+     * {@code /tmpa [leader]} (accept), {@code /tmpa <member> <perm>} (allow), {@code /tmpk <member>} (kick),
+     * {@code /tmpl} (leave), {@code /tmpc <message>} (party chat). Same handlers as {@code /tm party …}.
      */
     static void registerShortcuts() {
         ClientCommandAdapter.own("tmp", "", PartyCommand::info);
         ClientCommandAdapter.ownArg("tmpi", "", "player", PartyCommand::invitable, PartyCommand::invite);
         ClientCommandAdapter.own("tmpa", "", r -> answer("", true, r));
-        ClientCommandAdapter.ownArg("tmpa", "", "leader", PartyCommand::inviters, (n, r) -> answer(n, true, r));
+        // /tmpa <leader> accepts an invite, /tmpa <member> <perm> allows a permission
+        ClientCommandAdapter.ownArgTyped("tmpa", "", "leader | member permission", PartyCommand::acceptOrAllowSuggestions,
+                (arg, r) -> {
+                    if (arg.trim().contains(" ")) perm(arg, true, r);
+                    else answer(arg.trim(), true, r);
+                });
         ClientCommandAdapter.ownArg("tmpk", "", "member", PartyCommand::others, PartyCommand::kick);
         ClientCommandAdapter.own("tmpl", "", r -> reply(PartyClient.leave(), r, null));
         ClientCommandAdapter.ownArg("tmpc", "", "message", () -> List.of(), PartyCommand::chat);
@@ -105,7 +109,9 @@ final class PartyCommand {
         reply.accept(line("/tm party allow§8|§6deny <member> <perm>", "invite, kick, summon or all"));
         reply.accept(line("/tm party disband", "Ends the party (leader)"));
         reply.accept(line("/tm party chat <message>", "Encrypted party chat (or the Party chat tab)"));
+        reply.accept(line("/chat party", "Sends everything you type to party chat (/chat default leaves)"));
         reply.accept(line("/tmp§8, §6/tmpi§8, §6/tmpa§8, §6/tmpk§8, §6/tmpl§8, §6/tmpc", "Shortcuts: show, invite, accept, kick, leave, chat"));
+        reply.accept(line("/tmpa <member> <perm>", "Shortcut for allow"));
     }
 
     private static void help(Consumer<String> reply) {
@@ -223,6 +229,14 @@ final class PartyCommand {
         String me = PlayerAdapter.name();
         List<String> out = new ArrayList<>();
         for (Member m : p.members()) if (!m.name().equalsIgnoreCase(me)) out.add(m.name());
+        return out;
+    }
+
+    /** {@code /tmpa}: inviters and members for the first word, then the member's permissions. */
+    private static Collection<String> acceptOrAllowSuggestions(String typed) {
+        if (typed.indexOf(' ') >= 0) return permSuggestions(typed);
+        Set<String> out = new LinkedHashSet<>(inviters());
+        out.addAll(others());
         return out;
     }
 

@@ -412,6 +412,21 @@ public final class Render2D {
 
     /** A filled circle, but only its pixel rows from {@code minY} (inclusive) to {@code maxY} (exclusive), e.g. a ripple inside a row. */
     public void circle(double cx, double cy, double radius, int color, int minY, int maxY) {
+        if (radius <= 0) return;
+        boolean clipped = minY > cy - radius || maxY < cy + radius;
+        if (smoothCorners && batchDepth == 0 && !clipped) {
+            // smooth polygon, segment count follows the real pixel radius
+            double px = radius * Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+            int seg = Math.max(12, Math.min(64, (int) Math.round(px * 2.5)));
+            float[] xy = new float[seg * 2];
+            for (int i = 0; i < seg; i++) {
+                double a = 2 * Math.PI * i / seg;
+                xy[i * 2] = (float) (cx + Math.cos(a) * radius);
+                xy[i * 2 + 1] = (float) (cy + Math.sin(a) * radius);
+            }
+            polygon(xy, seg, color);
+            return;
+        }
         int top = Math.max(minY, (int) Math.floor(cy - radius)), bottom = Math.min(maxY, (int) Math.ceil(cy + radius));
         beginBatch();
         for (int py = top; py < bottom; py++) {

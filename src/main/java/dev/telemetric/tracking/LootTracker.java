@@ -38,6 +38,9 @@ import java.util.regex.Pattern;
  *       ({@link LootTable#forDefeat}, current dungeon first) gets +1, shiny variants too. {@link #STAT_KILLS} gets +1,
  *       and {@link #STAT_RUNS} +1 when it's the dungeon's final boss or a realm boss.</li>
  *   <li>Bonus chest ({@code Bonus chest has been unlocked}): one more roll of the last killed boss, so +1.</li>
+ *   <li>Treasure chest: a glowing dungeon treasure chest ({@link DungeonAdapter#treasureChests}) that stops glowing
+ *       within {@value #CHEST_OPEN_RANGE} blocks of you counts as one roll of the dungeon's final boss, so +1
+ *       ({@link #trackChests}).</li>
  *   <li>Drop: your glowing loot after a bag opens ({@link DropAdapter}), or the server's
  *       {@code [realm-3] ͱ <you> got <item>[telos:<model>] from <place>} line (the model id picks
  *       the drop, {@code -shiny} included). That drop's pity goes back to 0 and {@link Listener#onDrop} fires once per
@@ -130,6 +133,11 @@ public final class LootTracker {
     static final long MOB_RESENT_MS = 5_000;
     private static final double MOB_SAME_SQ = 3 * 3, MOB_TELEPORT_SQ = 32 * 32;
     private static final int MOB_SCAN_TICKS = 4;
+    /** A treasure chest that stops glowing within this many blocks (horizontal, {@link #CHEST_OPEN_DY} up/down) of you was opened by you. */
+    static final int CHEST_OPEN_RANGE = 8;
+    private static final double CHEST_OPEN_DY = 6, CHEST_SAME_SQ = 2 * 2;
+    /** Name passed to {@link Listener#onMobKill} for a treasure chest. */
+    public static final String CHEST_NAME = "Treasure Chest";
     /**
      * A damage number this close (horizontally, and {@link #MOB_HIT_DY} vertically) to a followed plate means you hit
      * that mob. Wide, since the plate is a few ticks old and big mobs get their numbers spread around them.
@@ -173,6 +181,10 @@ public final class LootTracker {
     private final Map<String, Long> puzzleAt = new HashMap<>();
     private final Map<Integer, MobPlate> mobPlates = new HashMap<>();
     private final List<MobKill> mobKills = new ArrayList<>();
+    /** Treasure chests glowing at the last scan (one point per chest). */
+    private final List<Point> chests = new ArrayList<>();
+    /** Counted chest opens, kept for {@link #MOB_RESENT_MS} in case the chest glows again (re-sent). */
+    private final List<MobKill> chestOpens = new ArrayList<>();
     private String mobPlace;
     private Point mobLastPlayer;
     private int mobTicks;
@@ -253,6 +265,7 @@ public final class LootTracker {
         }
         mobPlace = place;
         mobLastPlayer = player;
+        trackChests(place, player, jumped);
         if (!watch || player == null) return;
 
         long now = System.currentTimeMillis();
@@ -293,6 +306,72 @@ public final class LootTracker {
             Telemetric.debug("Pity: named mob '{}' killed at {}", name, p);
             for (Listener l : listeners) l.onMobKill(name, own);
         }
+    }
+
+    /**
+     * Treasure chests (the glowing ones the Wayfinder finds, {@link DungeonAdapter#treasureChests}), followed like the
+     * named-mob plates: a chest that stops glowing or vanishes within {@value #CHEST_OPEN_RANGE} blocks of you while its
+     * chunk is still loaded was opened by you, so the dungeon's final boss gets one more roll (+1 on its pity drops). A
+     * glowing chest back at that spot within {@link #MOB_RESENT_MS} takes it back (only re-sent).
+     */
+    private void trackChests(String place, Point player, boolean reset) {
+        if (reset || player == null || place == null) {
+            chests.clear();
+            chestOpens.clear();
+        }
+        if (player == null || place == null) return;
+        long now = System.currentTimeMillis();
+        chestOpens.removeIf(k -> now - k.at() > MOB_RESENT_MS);
+        List<Point> current = new ArrayList<>();
+        for (Point c : DungeonAdapter.treasureChests()) if (!near(current, c)) current.add(c);
+        for (Point c : current) if (!near(chests, c)) undoChest(c);
+        for (Point old : chests) {
+            if (near(current, old) || !DungeonAdapter.isLoaded(old.x(), old.z())) continue;
+            double dx = old.x() - player.x(), dz = old.z() - player.z();
+            if (dx * dx + dz * dz > CHEST_OPEN_RANGE * CHEST_OPEN_RANGE || Math.abs(old.y() - player.y()) > CHEST_OPEN_DY) {
+                continue;
+            }
+            openChest(place, old, now);
+        }
+        chests.clear();
+        chests.addAll(current);
+    }
+
+    private void openChest(String place, Point p, long now) {
+        List<BossLoot> bosses = TelosData.LOOT.get().dungeon(place);
+        if (bosses.isEmpty()) {
+            Telemetric.debug("Pity: treasure chest opened at {}, but '{}' has no boss in Boss.json", p, place);
+            return;
+        }
+        BossLoot boss = bosses.getLast();
+        TrackingStore store = store();
+        List<Drop> counted = new ArrayList<>();
+        for (Drop d : boss.pityDrops()) {
+            if (!counts(d)) continue;
+            store.addPity(d.key());
+            counted.add(d);
+        }
+        chestOpens.add(new MobKill(p, now, counted, null, false));
+        Telemetric.debug("Pity: treasure chest opened at {} (+1 for '{}')", p, boss.boss());
+        for (Listener l : listeners) l.onMobKill(CHEST_NAME, counted);
+    }
+
+    /** A glowing chest right where one was just counted as opened: it was only re-sent, so take the count back. */
+    private void undoChest(Point pos) {
+        for (Iterator<MobKill> it = chestOpens.iterator(); it.hasNext(); ) {
+            MobKill k = it.next();
+            if (k.pos().distanceSq(pos.x(), pos.y(), pos.z()) > MOB_SAME_SQ) continue;
+            it.remove();
+            TrackingStore store = store();
+            for (Drop d : k.drops()) store.removePity(d.key());
+            Telemetric.debug("Pity: treasure chest at {} is still closed (count undone)", pos);
+            return;
+        }
+    }
+
+    private static boolean near(List<Point> points, Point p) {
+        for (Point q : points) if (q.distanceSq(p.x(), p.y(), p.z()) <= CHEST_SAME_SQ) return true;
+        return false;
     }
 
     /**

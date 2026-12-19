@@ -169,12 +169,21 @@ public final class Telemetric implements ClientModInitializer {
 
     private boolean updateShown;
     private Object lastLevel;
+    /** {@link System#nanoTime()} of the last posted update block; 0 = never. */
+    private long updateShownAt;
+    private static final long UPDATE_NOTICE_COOLDOWN_NS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
 
-    /** Posts the update block once per world, when we're on Telos and a newer release is known. */
+    /**
+     * Posts the update block once per world, when we're on Telos and a newer release is known — but never again
+     * within 5 minutes of the last one (quick world switches, e.g. join + realm transfer, would post it twice).
+     */
     private void showUpdateNotice() {
         var r = dev.telemetric.api.UpdateChecker.newerVersion();
         if (updateShown || r == null || !ServerGate.onTelos()) return;
         updateShown = true;
+        long now = System.nanoTime();
+        if (updateShownAt != 0 && now - updateShownAt < UPDATE_NOTICE_COOLDOWN_NS) return;
+        updateShownAt = now;
         for (var line : dev.telemetric.chat.UpdateNotice.lines(
                 dev.telemetric.api.UpdateChecker.strip(version()), r.version(), dev.telemetric.api.UpdateChecker.MODRINTH)) {
             ChatAdapter.post(line);
