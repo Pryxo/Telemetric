@@ -281,10 +281,24 @@ public final class PityCounterHud extends LinesHudModule {
         for (Drop d : drops) {
             Drop shiny = shinyCounts.get() && LootTracker.shiniesDrop() ? table.shinyOf(d) : null;
             if (shiny == d) shiny = null;
-            row(lines, d.name(), d.isMobDrop() ? MOB_MARK : d.isPuzzleDrop() ? PUZZLE_MARK : "", d.chance(), store.pity(d.key()), rarityColor(d), icon(d),
-                    shiny == null ? null : shiny.chance(), shiny == null ? 0 : store.pity(shiny.key()), shiny == null ? null : icon(shiny));
+            row(lines, d.name(), d.isMobDrop() ? MOB_MARK : d.isPuzzleDrop() ? PUZZLE_MARK : "", d.chance() * dayFactor(d),
+                    store.pity(d.key()), rarityColor(d), icon(d),
+                    shiny == null ? null : shiny.chance() * dayFactor(shiny), shiny == null ? 0 : store.pity(shiny.key()),
+                    shiny == null ? null : icon(shiny));
         }
         return lines;
+    }
+
+    /**
+     * Server day bonus for one drop (UTC day, daily restart = 00:00 UTC): Shiny Day (Wednesday) ×1.1 for shiny
+     * variants, Companion Day (Saturday) ×1.25 for companions.
+     */
+    private static double dayFactor(Drop d) {
+        java.time.DayOfWeek day = java.time.LocalDate.now(java.time.ZoneOffset.UTC).getDayOfWeek();
+        double f = 1;
+        if (day == java.time.DayOfWeek.WEDNESDAY && d.shiny()) f *= 1.1;
+        if (day == java.time.DayOfWeek.SATURDAY && d.isCompanion()) f *= 1.25;
+        return f;
     }
 
     /** Multiplier for shown chances: {@code 1 + tab loot boost / 100} with "Apply Loot Boost", else 1. Set per frame in {@link #lines}. */
