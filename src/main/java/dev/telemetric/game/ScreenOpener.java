@@ -44,6 +44,11 @@ public final class ScreenOpener {
         pending = dev.telemetric.ui.headstatus.LeaderboardScreen::new;
     }
 
+    /** {@code /tm party hud} / {@code /tmph}: the Party GUI. */
+    public static void party() {
+        pending = dev.telemetric.ui.party.PartyScreen::new;
+    }
+
     /** Gives an open {@link Confirm} dialog a screen of its own, unless the ClickGUI is already showing it. */
     public static void confirmHost() {
         pending = () -> {

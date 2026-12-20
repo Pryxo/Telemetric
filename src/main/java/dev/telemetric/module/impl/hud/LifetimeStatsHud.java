@@ -39,7 +39,8 @@ public final class LifetimeStatsHud extends LinesHudModule {
         return "Lifetime Stats";
     }
 
-    private record Row(String label, String stat, int rgb, HudIcon icon, boolean shiny) {}
+    /** One bag-group (or Runs) row; also used by Session Stats' drop rows. {@code group} is null for Runs. */
+    record Row(String label, String stat, String group, int rgb, HudIcon icon, boolean shiny) {}
 
     /**
      * The rarity's small glyph ({@code glyph} in {@code rarities.json}, the text-sized one /wiki shows; the {@code icon}
@@ -56,7 +57,7 @@ public final class LifetimeStatsHud extends LinesHudModule {
     }
 
     /** Bag groups in table order. A group's label is its bag's label, or the group name for shared ones like Event. */
-    private static List<Row> rows() {
+    static List<Row> rows() {
         List<Row> rows = new ArrayList<>();
         TelosData.Bags bags = TelosData.BAGS.get();
         for (String group : bags.groups()) {
@@ -70,9 +71,9 @@ public final class LifetimeStatsHud extends LinesHudModule {
             }
             String label = count == 1 ? only.label() : Character.toUpperCase(group.charAt(0)) + group.substring(1);
             int rgb = count == 1 && only.rgb() >= 0 ? 0xFF000000 | only.rgb() : 0;
-            rows.add(new Row(label, LootTracker.BAG_PREFIX + group, rgb, bagIcon(first), group.equals("shiny")));
+            rows.add(new Row(label, LootTracker.BAG_PREFIX + group, group, rgb, bagIcon(first), group.equals("shiny")));
         }
-        rows.add(new Row(RUNS, LootTracker.STAT_RUNS, 0, null, false));
+        rows.add(new Row(RUNS, LootTracker.STAT_RUNS, null, 0, null, false));
         return rows;
     }
 

@@ -3,6 +3,7 @@ package dev.telemetric.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.telemetric.game.AnimatedTextAdapter;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
 import net.minecraft.network.chat.Style;
@@ -32,7 +33,16 @@ public abstract class FontAnimatedColorMixin {
     private TextRenderable.Styled telemetric$waveGlyph(BakedGlyph glyph, float x, float y, int color, int shadowColor,
                                                        Style style, float boldOffset, float shadowOffset,
                                                        Operation<TextRenderable.Styled> original) {
-        return original.call(glyph, x, y + AnimatedTextAdapter.waveY(style), color, shadowColor, style,
-                boldOffset, shadowOffset);
+        float wy = y + AnimatedTextAdapter.waveY(style);
+        int shiny = AnimatedTextAdapter.shinyIconChar(style);
+        if (shiny >= 0) {
+            // Shiny Only: the ironman icon swapped for the current frame of its animated shiny version (same size),
+            // drawn untinted
+            BakedGlyph swap = ((FontAccessor) Minecraft.getInstance().font)
+                    .telemetric$getGlyph(shiny, Style.EMPTY.withFont(AnimatedTextAdapter.SHINY_FONT));
+            if (swap != null) glyph = swap;
+            color |= 0x00FFFFFF;
+        }
+        return original.call(glyph, x, wy, color, shadowColor, style, boldOffset, shadowOffset);
     }
 }

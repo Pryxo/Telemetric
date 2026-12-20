@@ -119,6 +119,7 @@ public final class Telemetric implements ClientModInitializer {
         if (onTelos && !wasOnTelos) {
             // just joined Telos: load your top-25 statuses now, so /telemetric status set has its Tab list right away
             dev.telemetric.api.HeadStatusApi.myTop25().exceptionally(e -> null);
+            dev.telemetric.api.FirstTitle.onJoinTelos(); // first start only: equip your best title if you wear none
             showUpdateNotice();
         }
         wasOnTelos = onTelos;
@@ -147,6 +148,7 @@ public final class Telemetric implements ClientModInitializer {
             guardedTick("Realm boss tracker", RealmBossTracker.get()::tick);
             guardedTick("Loot tracker", LootTracker.get()::tick);
         }
+        guardedTick("Shiny Only", dev.telemetric.game.ShinyOnlyAdapter::tick);
         guardedTick("Quest tracker", dev.telemetric.tracking.QuestTracker.get()::tick);
         guardedTick("Wiki stats scan", WikiStatsScan.get()::tick);
         guardedTick("Head status cache", dev.telemetric.api.HeadStatusCache::tick); // loaded players, every 10 s, cached 15 min

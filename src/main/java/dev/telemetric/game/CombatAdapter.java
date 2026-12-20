@@ -313,7 +313,7 @@ public final class CombatAdapter {
     }
 
     /** Display name without the resource pack's kerning glyph (U+F801), private-use glyphs and [brackets]. */
-    private static String plainName(Component name) {
+    static String plainName(Component name) {
         String raw = name.getString();
         StringBuilder sb = new StringBuilder(raw.length());
         raw.codePoints().forEach(cp -> {

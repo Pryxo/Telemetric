@@ -43,7 +43,7 @@ public abstract class ItemInHandRendererMixin {
     private void telemetric$transformItem(AbstractClientPlayer player, float partialTick, float xRot,
                                           InteractionHand hand, float attack, ItemStack stack, float inverseArmHeight,
                                           PoseStack pose, SubmitNodeCollector collector, int light, CallbackInfo ci) {
-        ViewModelAdapter.transformItem(pose, hand, arm(player, hand));
+        ViewModelAdapter.transformItem(pose, hand, arm(player, hand), stack);
     }
 
     @Inject(method = "renderArmWithItem", at = @At(value = "INVOKE",
@@ -51,7 +51,7 @@ public abstract class ItemInHandRendererMixin {
     private void telemetric$transformArm(AbstractClientPlayer player, float partialTick, float xRot,
                                          InteractionHand hand, float attack, ItemStack stack, float inverseArmHeight,
                                          PoseStack pose, SubmitNodeCollector collector, int light, CallbackInfo ci) {
-        ViewModelAdapter.transformArm(pose, hand, arm(player, hand));
+        ViewModelAdapter.transformArm(pose, hand, arm(player, hand), stack);
     }
 
     @WrapWithCondition(method = "renderArmWithItem", at = @At(value = "INVOKE",

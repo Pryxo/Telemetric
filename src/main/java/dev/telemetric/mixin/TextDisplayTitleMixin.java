@@ -1,6 +1,7 @@
 package dev.telemetric.mixin;
 
 import dev.telemetric.game.NametagAdapter;
+import dev.telemetric.game.ShinyOnlyAdapter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Display;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,6 +25,8 @@ public abstract class TextDisplayTitleMixin {
 
     /** The lines baked into {@link #clientDisplayCache}, or null for none. Same instance as long as nothing changes. */
     @Unique private NametagAdapter.Extras telemetric$extras;
+    /** The owner was on a Shiny Only character when the lines were baked (mode icon in shiny colours). */
+    @Unique private boolean telemetric$shiny;
 
     @Inject(method = "cacheDisplay", at = @At("HEAD"))
     private void telemetric$refreshTitle(Display.TextDisplay.LineSplitter splitter,
@@ -33,6 +36,11 @@ public abstract class TextDisplayTitleMixin {
             telemetric$extras = extras;
             clientDisplayCache = null; // split again with (or without) the extra lines
         }
+        boolean shiny = ShinyOnlyAdapter.shinyNametag((Display.TextDisplay) (Object) this);
+        if (shiny != telemetric$shiny) {
+            telemetric$shiny = shiny;
+            clientDisplayCache = null;
+        }
     }
 
     @ModifyArg(method = "cacheDisplay",
@@ -41,7 +49,8 @@ public abstract class TextDisplayTitleMixin {
             index = 0)
     private Component telemetric$prependTitle(Component text) {
         NametagAdapter.Extras extras = telemetric$extras;
-        return extras == null ? text : NametagAdapter.decorate(text, extras);
+        Component out = extras == null ? text : NametagAdapter.decorate(text, extras);
+        return telemetric$shiny ? ShinyOnlyAdapter.shinyModeIcons(out) : out;
     }
 
     /** Widens the wrap width to fit the extra lines, so they never get split across lines. */

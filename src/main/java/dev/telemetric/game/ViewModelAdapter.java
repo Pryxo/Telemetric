@@ -6,6 +6,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * First-person hands and held items, plus third-person held-item size (View Model module).
@@ -37,11 +44,13 @@ public final class ViewModelAdapter {
      * @param selfOff     … in your off hand
      * @param otherMain   size of the item in other players' main hand
      * @param otherOff    … in their off hand
+     * @param whitelistOn first-person position/rotation/size only for held items named in {@code whitelist}
+     * @param whitelist   lower-case plain item names
      */
     public record Rules(Transform main, Transform off, Target target, float swingSpeed, boolean noSwing,
                         boolean noEquip, boolean noAttackDip, boolean hideEmptyHand, boolean hideOffHand,
                         boolean hideTitles, float selfMain, float selfOff,
-                        float otherMain, float otherOff) {}
+                        float otherMain, float otherOff, boolean whitelistOn, Set<String> whitelist) {}
 
     private static volatile Rules rules;
 
@@ -71,14 +80,39 @@ public final class ViewModelAdapter {
         return r == null || !r.hideEmptyHand();
     }
 
-    public static void transformItem(PoseStack pose, InteractionHand hand, HumanoidArm arm) {
+    public static void transformItem(PoseStack pose, InteractionHand hand, HumanoidArm arm, ItemStack stack) {
         Rules r = active();
-        if (r != null && r.target() != Target.ARM) apply(pose, r, hand, arm);
+        if (r != null && r.target() != Target.ARM && listed(r, stack)) apply(pose, r, hand, arm);
     }
 
-    public static void transformArm(PoseStack pose, InteractionHand hand, HumanoidArm arm) {
+    public static void transformArm(PoseStack pose, InteractionHand hand, HumanoidArm arm, ItemStack stack) {
         Rules r = active();
-        if (r != null && r.target() != Target.ITEM) apply(pose, r, hand, arm);
+        if (r != null && r.target() != Target.ITEM && listed(r, stack)) apply(pose, r, hand, arm);
+    }
+
+    /** True without a whitelist; with one, only for a held item whose plain name is listed (never the bare arm). */
+    private static boolean listed(Rules r, ItemStack stack) {
+        if (!r.whitelistOn()) return true;
+        if (stack == null || stack.isEmpty()) return false;
+        return r.whitelist().contains(CombatAdapter.plainName(stack.getHoverName()).toLowerCase(Locale.ROOT));
+    }
+
+    /** Plain names of the items in your hands and inventory, first of each name only (View Model whitelist picker). */
+    public static List<String> carriedItemNames() {
+        var p = Minecraft.getInstance().player;
+        if (p == null) return List.of();
+        List<ItemStack> stacks = new ArrayList<>();
+        stacks.add(p.getMainHandItem());
+        stacks.add(p.getOffhandItem());
+        stacks.addAll(p.getInventory().getNonEquipmentItems());
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> out = new ArrayList<>();
+        for (ItemStack s : stacks) {
+            if (s == null || s.isEmpty()) continue;
+            String name = CombatAdapter.plainName(s.getHoverName());
+            if (!name.isBlank() && seen.add(name.toLowerCase(Locale.ROOT))) out.add(name);
+        }
+        return out;
     }
 
     private static void apply(PoseStack pose, Rules r, InteractionHand hand, HumanoidArm arm) {

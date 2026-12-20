@@ -701,6 +701,11 @@ public final class ProfileScreen extends Screen {
      * the model is missing and would draw as the purple/black cube); returns whether it was drawn.
      */
     private boolean packIcon(String model, int x, int y, int size) {
+        return packIcon(model, x, y, size, 0xFFFFFFFF);
+    }
+
+    /** {@link #packIcon(String, int, int, int)} multiplied by {@code tint} (only plain pack textures take a tint). */
+    private boolean packIcon(String model, int x, int y, int size, int tint) {
         if (model == null) return false;
         if (model.startsWith(BUNDLED)) {
             // a texture bundled in our jar (class weapons), drawn whole on any server
@@ -710,7 +715,17 @@ public final class ProfileScreen extends Screen {
         if (!ServerGate.onTelos()) return false;
         if (model.startsWith(TEX)) {
             // a plain pack texture (telos:textures/<path>.png), drawn whole
-            r.texture("telos:textures/" + model.substring(TEX.length()) + ".png", x, y, size, size, size, size);
+            String tex = "telos:textures/" + model.substring(TEX.length()) + ".png";
+            int row = tint == SHINY_ICON_TINT ? dev.telemetric.game.TelosCharacter.shinyIconRow(model) : -1;
+            if (row >= 0) {
+                // Shiny Only: our animated shiny version of the ironman icon (one 32 px frame of the 9 × 19 sheet)
+                int frame = dev.telemetric.game.AnimatedTextAdapter.shinyIconFrame();
+                r.texture("telemetric:textures/font/shiny_mode.png", x, y, size, size, frame * 32, row * 32, 32, 32,
+                        288, 608, 0xFFFFFFFF);
+                return true;
+            }
+            if (tint == SHINY_ICON_TINT) tint = 0xFFFFFFFF;
+            r.texture(tex, x, y, size, size, size, size, tint);
             return true;
         }
         r.itemModel(model.contains(":") ? model : "telos:" + model, x, y, size);
@@ -735,6 +750,14 @@ public final class ProfileScreen extends Screen {
      * The ruleset icon of the pack ({@code icon/ruleset/normal|seasonal|hardcore_ironman}, group characters
      * {@code group_type/<colour>} when the group is a known colour) — the same icons as the Tab "Class" mode glyph.
      */
+    /** Shiny Only characters get their mode icon in the moving shiny colours. */
+    private static int modeTint(CharacterSummary c) {
+        return dev.telemetric.api.ShinyOnly.isCharacter(c.id()) ? SHINY_ICON_TINT : 0xFFFFFFFF;
+    }
+
+    /** {@link #modeTint} marker: draw the animated shiny version of the mode icon. */
+    private static final int SHINY_ICON_TINT = 0xFEFFFFFF;
+
     private static String modeIcon(String ruleset, String group) {
         String mode = ProfileData.mode(ruleset, group);
         String base = TEX + "icon/ruleset/";
@@ -996,7 +1019,7 @@ public final class ProfileScreen extends Screen {
             }
             String mode = ProfileData.mode(c.ruleset(), c.group());
             int mx = tx;
-            if (packIcon(modeIcon(c.ruleset(), c.group()), mx, y + 16, 9)) mx += 11;
+            if (packIcon(modeIcon(c.ruleset(), c.group()), mx, y + 16, 9, modeTint(c))) mx += 11;
             if (!mode.equals("Normal")) {
                 r.text(mode, mx, y + 17, modeColor(mode, p));
                 mx += r.textWidth(mode);
@@ -1038,7 +1061,7 @@ public final class ProfileScreen extends Screen {
         r.text(title, titleX, y, p.text());
         String mode = ProfileData.mode(c.ruleset(), c.group());
         r.textRight(mode, x + w, y, modeColor(mode, p));
-        packIcon(modeIcon(c.ruleset(), c.group()), x + w - r.textWidth(mode) - 11, y - 1, 9);
+        packIcon(modeIcon(c.ruleset(), c.group()), x + w - r.textWidth(mode) - 11, y - 1, 9, modeTint(c));
         y += 10 + GAP;
         if (detail == null) {
             if (detailError == null) {

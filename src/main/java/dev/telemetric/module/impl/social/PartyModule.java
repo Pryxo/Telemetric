@@ -61,6 +61,9 @@ public class PartyModule extends Module {
     private final KeybindSetting summonKey = add(new KeybindSetting("Summon Key",
             "Teleports your party to you (leader, or with the summon permission)", KeybindSetting.NONE)
             .onPress(() -> summon(this::post)));
+    private final KeybindSetting acceptKey = add(new KeybindSetting("Accept Summon Key",
+            "Follows the last summon that asked first (same as clicking its [Teleport] link)", KeybindSetting.NONE)
+            .onPress(this::acceptSummon));
     private final ModeSetting onSummon = add(new ModeSetting("When Summoned",
             "Teleport: follow right away. Ask: a chat link to click. Ignore: only a chat line",
             FOLLOW, FOLLOW, ASK, IGNORE));
@@ -100,6 +103,9 @@ public class PartyModule extends Module {
     private Summon travel;
     private boolean waitRegion;
     private long travelUntil;
+    /** Last summon that posted the [Teleport] Ask link, for the Accept Summon Key (until {@link #pendingUntil}). */
+    private Summon pending;
+    private long pendingUntil;
 
     public PartyModule() {
         super("Party", "Party with other Telemetric players: summon, shared HP / location, invites", Category.SOCIAL);
@@ -121,6 +127,7 @@ public class PartyModule extends Module {
     protected void onDisable() {
         travel = null;
         incoming = null;
+        pending = null;
     }
 
     @Override
@@ -178,14 +185,32 @@ public class PartyModule extends Module {
             String text = s.from() + " summons the party to " + where + ". ";
             String link = "[Teleport]";
             long until = System.currentTimeMillis() + ASK_MS;
+            pending = s;
+            pendingUntil = until;
             postLinked(text + link, List.of(new ChatLink(text.length(), text.length() + link.length(),
                     "Follow " + s.from(), () -> {
                 if (System.currentTimeMillis() > until) post("That summon has expired.");
-                else follow(s);
+                else {
+                    if (pending == s) pending = null;
+                    follow(s);
+                }
             }, null)));
             return;
         }
+        pending = null;
         follow(s);
+    }
+
+    /** Accept Summon Key: follows the pending Ask summon, like its [Teleport] link. Client thread. */
+    private void acceptSummon() {
+        Summon s = pending;
+        if (s == null) {
+            post("No summon to accept.");
+            return;
+        }
+        pending = null;
+        if (System.currentTimeMillis() > pendingUntil) post("That summon has expired.");
+        else follow(s);
     }
 
     /** Starts following a summon: region, then realm, then {@code /tp}. Client thread. */

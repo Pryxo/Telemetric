@@ -7,9 +7,14 @@ public sealed interface HudIcon {
      * A font glyph ("shortcut" character) from a resource pack, drawn as text in {@code font}.
      * It only renders correctly while the pack that defines it is loaded.
      *
-     * @param font font id ({@code "namespace:path"}), or null for the default font
+     * @param font  font id ({@code "namespace:path"}), or null for the default font
+     * @param shiny drawn in the moving shiny colours (a Shiny Only player's mode icon)
      */
-    record Glyph(String text, String font) implements HudIcon {}
+    record Glyph(String text, String font, boolean shiny) implements HudIcon {
+        public Glyph(String text, String font) {
+            this(text, font, false);
+        }
+    }
 
     /**
      * A PNG drawn one text line tall. {@code path} is either a full id ({@code "namespace:path"}, e.g. a texture from

@@ -10,6 +10,7 @@ import dev.telemetric.api.TelemetricServer;
 import dev.telemetric.game.ClientCommandAdapter;
 import dev.telemetric.game.PlayerAdapter;
 import dev.telemetric.module.impl.social.PartyModule;
+import dev.telemetric.ui.party.PartyScreen;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,7 +30,8 @@ import java.util.function.Consumer;
  *   <li>{@code party invite <player>} (creates the party if you have none), {@code party accept | decline [leader]}.</li>
  *   <li>{@code party kick | transfer <member>}, {@code party allow | deny <member> <invite|kick|summon|all>}.</li>
  *   <li>{@code party chat <message>}: end-to-end encrypted party chat.</li>
- *   <li>Shortcuts (own roots, see {@link #registerShortcuts}): {@code /tmp}, {@code /tmpi}, {@code /tmpa}, {@code /tmpk}, {@code /tmpl}, {@code /tmpc}.</li>
+ *   <li>{@code party hud}: the Party GUI (permissions, kick), see {@link PartyScreen}.</li>
+ *   <li>Shortcuts (own roots, see {@link #registerShortcuts}): {@code /tmp}, {@code /tmpi}, {@code /tmpa}, {@code /tmpk}, {@code /tmpl}, {@code /tmpc}, {@code /tmph}.</li>
  * </ul>
  */
 final class PartyCommand {
@@ -43,6 +45,7 @@ final class PartyCommand {
     static void register(String root) {
         ClientCommandAdapter.own(root, "party", PartyCommand::info);
         ClientCommandAdapter.own(root, "party help", PartyCommand::help);
+        ClientCommandAdapter.own(root, "party hud", r -> PartyScreen.open());
         ClientCommandAdapter.own(root, "party create", r -> reply(PartyClient.create(), r, null));
         ClientCommandAdapter.own(root, "party leave", r -> reply(PartyClient.leave(), r, null));
         ClientCommandAdapter.own(root, "party disband", r -> reply(PartyClient.disband(), r, null));
@@ -65,7 +68,7 @@ final class PartyCommand {
     /**
      * Short roots for the most used party actions: {@code /tmp} (show), {@code /tmpi <player>} (invite),
      * {@code /tmpa [leader]} (accept), {@code /tmpa <member> <perm>} (allow), {@code /tmpk <member>} (kick),
-     * {@code /tmpl} (leave), {@code /tmpc <message>} (party chat). Same handlers as {@code /tm party …}.
+     * {@code /tmpl} (leave), {@code /tmpc <message>} (party chat), {@code /tmph} (Party GUI). Same handlers as {@code /tm party …}.
      */
     static void registerShortcuts() {
         ClientCommandAdapter.own("tmp", "", PartyCommand::info);
@@ -80,6 +83,7 @@ final class PartyCommand {
         ClientCommandAdapter.ownArg("tmpk", "", "member", PartyCommand::others, PartyCommand::kick);
         ClientCommandAdapter.own("tmpl", "", r -> reply(PartyClient.leave(), r, null));
         ClientCommandAdapter.ownArg("tmpc", "", "message", () -> List.of(), PartyCommand::chat);
+        ClientCommandAdapter.own("tmph", "", r -> PartyScreen.open());
     }
 
     private static void chat(String text, Consumer<String> r) {
@@ -100,6 +104,7 @@ final class PartyCommand {
 
     static void helpLines(Consumer<String> reply) {
         reply.accept(line("/tm party", "Shows your party"));
+        reply.accept(line("/tm party hud", "Party GUI: permissions and kick (/tmph)"));
         reply.accept(line("/tm party invite <player>", "Invites a player (creates a party)"));
         reply.accept(line("/tm party accept§8|§6decline [leader]", "Answers an invite"));
         reply.accept(line("/tm party summon", "Teleports your party to you"));

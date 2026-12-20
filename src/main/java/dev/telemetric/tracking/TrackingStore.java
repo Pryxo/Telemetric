@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit;
  * Persistent counters for one Minecraft account, stored in {@code config/telemetric/saved/tracking/<account uuid>.json}.
  * That's the pity per drop for each pity scope ({@code pity}: {@code normal} / {@code seasonal} /
  * {@code hardcore:<id>}, see {@link PityScopes}), the known hardcore characters ({@code hardcore}), and the lifetime
- * stats ({@code stats}, account-wide). Pity calls use the active scope ({@link #setPityScope}). Version 1 files (one
+ * stats ({@code stats}, account-wide), and which hardcore / group character is Shiny Only ({@code shiny}: scope to
+ * Telos character id). Pity calls use the active scope ({@link #setPityScope}). Version 1 files (one
  * flat pity map) load as the {@code normal} scope. Changes are saved 2 s after the last one (on a background thread)
  * and on game exit. Thread-safe.
  */
@@ -61,6 +62,8 @@ public final class TrackingStore {
     private final Map<String, PityScopes.HardcoreChar> hardcore = new LinkedHashMap<>();
     private String scope = PityScopes.NORMAL;
     private final Map<String, Integer> stats = new HashMap<>();
+    /** Pity scope of a hardcore / group character to its Shiny Only Telos character id ({@code /tm shiny-only}). */
+    private final Map<String, String> shiny = new HashMap<>();
     private ScheduledFuture<?> pendingSave;
 
     private TrackingStore(Path file) {
@@ -215,6 +218,25 @@ public final class TrackingStore {
         changed();
     }
 
+    /** The Shiny Only character (Telos character id) linked to pity {@code scope}, or null. */
+    public synchronized String shinyCharacter(String scope) {
+        return shiny.get(scope);
+    }
+
+    /** The pity scope linked to Shiny Only character {@code characterId}, or null. */
+    public synchronized String shinyScopeOf(String characterId) {
+        for (Map.Entry<String, String> e : shiny.entrySet()) {
+            if (e.getValue().equalsIgnoreCase(characterId)) return e.getKey();
+        }
+        return null;
+    }
+
+    /** Links pity {@code scope} (a hardcore / group character) to Shiny Only character {@code characterId}, for good. */
+    public synchronized void setShinyCharacter(String scope, String characterId) {
+        shiny.put(scope, characterId.toLowerCase(java.util.Locale.ROOT));
+        changed();
+    }
+
 
     public synchronized int stat(String key) {
         return stats.getOrDefault(key, 0);
@@ -264,6 +286,7 @@ public final class TrackingStore {
         }
         root.add("hardcore", chars);
         root.add("stats", GSON.toJsonTree(new TreeMap<>(stats)));
+        if (!shiny.isEmpty()) root.add("shiny", GSON.toJsonTree(new TreeMap<>(shiny)));
         try {
             AtomicFiles.writeString(file, GSON.toJson(root));
         } catch (IOException e) {
@@ -310,12 +333,19 @@ public final class TrackingStore {
                 }
             }
             readInts(root.getAsJsonObject("stats"), stats);
+            JsonObject sh = root.getAsJsonObject("shiny");
+            if (sh != null) {
+                for (Map.Entry<String, JsonElement> e : sh.entrySet()) {
+                    if (e.getValue().isJsonPrimitive()) shiny.put(e.getKey(), e.getValue().getAsString());
+                }
+            }
         } catch (IOException | RuntimeException e) {
             Telemetric.LOGGER.warn("Tracking data {} unreadable, backed up, starting empty: {}", file, e.toString());
             pity.clear();
             settled.clear();
             hardcore.clear();
             stats.clear();
+            shiny.clear();
             AtomicFiles.backupCorrupt(file); // keep a copy, because the next save would overwrite it
         }
     }

@@ -44,6 +44,7 @@ import java.util.function.Consumer;
  *   <li>{@code /telemetric pity <boss|dungeon>}: chance, pity and shiny pity of each drop, see {@link PityCommand}.</li>
  *   <li>{@code /telemetric party …}: parties, see {@link PartyCommand}.</li>
  *   <li>{@code /telemetric wp …}: Dungeon Waypoints, see {@link WaypointCommand}.</li>
+ *   <li>{@code /telemetric shiny-only [confirm]}: Shiny Only mode, see {@link ShinyOnlyCommand}.</li>
  * </ul>
  */
 public final class TelemetricCommand {
@@ -78,6 +79,7 @@ public final class TelemetricCommand {
         PartyCommand.register(ROOT);
         PartyCommand.registerShortcuts();
         WaypointCommand.register(ROOT);
+        ShinyOnlyCommand.register(ROOT);
         ClientCommandAdapter.alias(ROOT, ALIAS);
     }
 
@@ -101,6 +103,7 @@ public final class TelemetricCommand {
         statusLines(reply);
         reply.accept(line("/tm party help", "Party commands (invite, summon, …)"));
         reply.accept(line("/tm wp", "Dungeon Waypoints commands (add, corner, list, …)"));
+        reply.accept(line("/tm shiny-only", "Makes your ironman character Shiny Only, for good"));
     }
 
     private static void openGui(Consumer<String> reply) {

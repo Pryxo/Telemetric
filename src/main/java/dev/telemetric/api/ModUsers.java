@@ -69,6 +69,11 @@ public final class ModUsers {
         return out;
     }
 
+    /** Name of {@code uuid} if known (tab list or Mojang lookup), else null. */
+    public static String nameOf(String uuid) {
+        return uuid == null ? null : NAMES.get(normalize(uuid));
+    }
+
     /** True if anyone's name is known (lets callers skip work while the list is empty). */
     public static boolean any() {
         return !onlineNames.isEmpty();

@@ -2,6 +2,7 @@ package dev.telemetric.mixin;
 
 import dev.telemetric.game.ModUserBadgeAdapter;
 import dev.telemetric.game.ServerInfoAdapter;
+import dev.telemetric.game.ShinyOnlyAdapter;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Tab list: the Telemetric badge at the right edge of a mod user's entry, in place of the ping icon, and the
- * Tab Real % extras next to Telos stat entries.
+ * Tab Real % extras next to Telos stat entries, and shiny mode icons of players on a Shiny Only character.
  */
 @Mixin(PlayerTabOverlay.class)
 public abstract class PlayerTabOverlayMixin {
@@ -28,7 +29,7 @@ public abstract class PlayerTabOverlayMixin {
     @Inject(method = "getNameForDisplay", at = @At("RETURN"), cancellable = true)
     private void telemetric$tabExtras(PlayerInfo info, CallbackInfoReturnable<Component> cir) {
         Component name = cir.getReturnValue();
-        Component out = ServerInfoAdapter.decorateTabName(info, name);
+        Component out = ShinyOnlyAdapter.tabName(info, ServerInfoAdapter.decorateTabName(info, name));
         if (out != name) cir.setReturnValue(out);
     }
 }

@@ -78,7 +78,39 @@ public record TelosCharacter(int level, String className, String mode) {
     /** A mode icon: its code point and the pack font it's drawn with. */
     public record ModeGlyph(int codePoint, String font) {}
 
-    private static boolean isModeGlyph(int cp) {
+    /**
+     * Row of an ironman mode icon in our shiny icon sheet ({@code telemetric:font/shiny_mode}): 0 = hardcore ironman,
+     * 1..18 = the group colours in pack order (red, light red, … gray, black). -1 for normal / seasonal / other.
+     */
+    public static int shinyIconRow(int cp) {
+        if (cp == HARDCORE || cp == HARDCORE_GLOW) return 0;
+        if (cp >= GROUP_FIRST && cp <= GROUP_LAST) return 1 + cp - GROUP_FIRST;
+        if (cp >= GROUP_GLOW_FIRST && cp <= GROUP_GLOW_LAST)
+            return 1 + GROUP_ORDER.indexOf(GROUP_GLOW_ORDER.get(cp - GROUP_GLOW_FIRST));
+        return -1;
+    }
+
+    /** Glowing group colours in their glyph order (U+18058 onwards): alphabetical, unlike the plain ones. */
+    private static final java.util.List<String> GROUP_GLOW_ORDER = java.util.List.of("black", "blue", "brown", "gray",
+            "green", "light_blue", "light_brown", "light_green", "light_orange", "light_pink", "light_purple",
+            "light_red", "light_yellow", "orange", "pink", "purple", "red", "yellow");
+
+    /** Group colours in pack glyph order (U+15DFC onwards). */
+    private static final java.util.List<String> GROUP_ORDER = java.util.List.of("red", "light_red", "orange",
+            "light_orange", "yellow", "light_yellow", "blue", "light_blue", "green", "light_green", "pink", "light_pink",
+            "purple", "light_purple", "brown", "light_brown", "gray", "black");
+
+    /** {@link #shinyIconRow(int)} for a ruleset texture name ({@code hardcore_ironman}, {@code group_type/red}). */
+    public static int shinyIconRow(String texture) {
+        if (texture.endsWith("hardcore_ironman")) return 0;
+        int slash = texture.lastIndexOf("group_type/");
+        if (slash < 0) return -1;
+        int i = GROUP_ORDER.indexOf(texture.substring(slash + "group_type/".length()));
+        return i < 0 ? -1 : 1 + i;
+    }
+
+    /** A ruleset mode icon (plain, glowing or group colour) from the server pack. */
+    public static boolean isModeGlyph(int cp) {
         return cp == NORMAL || cp == NORMAL_GLOW || cp == HARDCORE || cp == HARDCORE_GLOW || cp == SEASONAL
                 || cp == SEASONAL_GLOW || (cp >= GROUP_FIRST && cp <= GROUP_LAST)
                 || (cp >= GROUP_GLOW_FIRST && cp <= GROUP_GLOW_LAST);

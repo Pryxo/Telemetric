@@ -921,7 +921,12 @@ public final class Render2D {
     /** Draws a resource-pack glyph multiplied by {@code tint} (ARGB; white means no tint). */
     public void glyph(HudIcon.Glyph glyph, int x, int y, int tint) {
         if (ColorUtil.alpha(c(tint)) < 5) return;
-        g.text(font, Component.literal(glyph.text()).withStyle(style(0, glyph.font())), x, y, c(tint), false);
+        var st = style(0, glyph.font());
+        if (glyph.shiny() && !glyph.text().isEmpty()) {
+            var icon = dev.telemetric.game.AnimatedTextAdapter.shinyIcon(glyph.text().codePointAt(0));
+            if (icon != null) st = st.withColor(icon);
+        }
+        g.text(font, Component.literal(glyph.text()).withStyle(st), x, y, c(tint), false);
     }
 
     /** A Status Title line the way it looks in a name tag (animated gradient, wave, icon), with no shadow, like a text display. */

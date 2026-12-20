@@ -86,6 +86,11 @@ public final class PityScopes {
         return modeKnown && !pending;
     }
 
+    /** {@code scope} is one hardcore or group character ({@code hardcore:<id>} / {@code group:<id>}), not a shared pool. */
+    public static boolean isCharacterScope(String scope) {
+        return scope != null && (scope.startsWith(HARDCORE_PREFIX) || scope.startsWith(GROUP_PREFIX));
+    }
+
     /** A readable name for a scope ("Normal", "Seasonal", "Hardcore Knight"). */
     public static String label(String scope, TrackingStore store) {
         if (SEASONAL.equals(scope)) return "Seasonal";
@@ -116,12 +121,8 @@ public final class PityScopes {
             settleSignature = null;
         }
         if (w == null) return;
-        if (PlayerAdapter.inHub()) { // a character can be switched or made here, so pick it again once you leave
-            bound = null;
-            pending = true;
-            settleSignature = null;
-            return; // keep the last scope; nothing is counted in the hub
-        }
+        // a character can be switched or made in the hub: bind there too, but re-pick whenever the signature changes
+        boolean hub = PlayerAdapter.inHub();
         TelosCharacter ch = TelosCharacter.current().orElse(null);
         modeKnown = ch != null && !ch.mode().isEmpty();
         if (!modeKnown) return; // the Tab list isn't there yet or the glyph is unknown, so keep the last scope
@@ -135,6 +136,11 @@ public final class PityScopes {
         String sig = signature(ch, group);
         boolean complete = complete(ch);
         long now = System.currentTimeMillis();
+        if (bound != null && !pending && hub) {
+            if (sig.equals(bound.signature())) return;
+            bound = null; // other stats in the hub = maybe another character, so never overwrite; pick it again
+            pending = true;
+        }
         if (bound != null && !pending) {
             // a half-loaded Tab list (lag, leaving) must not overwrite the signature the next login has to match
             if (complete && !sig.equals(bound.signature())) bind(new HardcoreChar(bound.id(), sig, ch.className(), ch.level(), now));

@@ -241,6 +241,9 @@ public abstract class Module implements JsonSerializable {
     /** Called every client tick while enabled (or always, for non-toggleable modules; see ModuleManager). */
     public void onTick() {}
 
+    /** True = {@link #onTick()} also runs while this toggleable module is off (e.g. stats that always count). */
+    public boolean ticksWhileDisabled() { return false; }
+
     /** After all modules are registered and the config is loaded. */
     public void onPostInit() {}
 

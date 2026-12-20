@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
  * server about once a minute, and the UUIDs of everyone online with the mod ({@code players} → {@link ModUsers}).
  * Reconnects with jittered backoff (2 s doubling to 60 s, reset after a minute up) and stops for good on close code
  * 4002 (protocol no longer supported). Binary frames are party traffic ({@link PartyClient}); the hello lists the
- * {@code party} feature. Protocol: the server's {@code docs/protocol.md}.
+ * {@code party} feature, and {@code shiny} for the Shiny Only list ({@link ShinyOnly}). Protocol: the server's {@code docs/protocol.md}.
  * No Minecraft imports except through {@link MojangSessionAdapter}.
  */
 public final class TelemetricServer {
@@ -83,7 +83,6 @@ public final class TelemetricServer {
         EXEC.execute(() -> {
             if (!watching) {
                 watching = true;
-                dev.telemetric.tracking.LootTracker.get().addListener(DropReporter.get());
                 // an exception escaping a fixed-delay task cancels all later runs, so the watchdog never throws
                 EXEC.scheduleWithFixedDelay(() -> {
                     try {
@@ -239,7 +238,6 @@ public final class TelemetricServer {
     private static void watchdog() {
         WebSocket ws = socket;
         if (ws == null || stopped) return;
-        DropReporter.get().flush();
         long silent = System.currentTimeMillis() - lastRxAt;
         if (silent > Math.max(SILENCE_MIN_MS, intervalSecs * 2_500L)) {
             Telemetric.LOGGER.info("[Telemetric] API server silent for {} s, reconnecting", silent / 1000);
@@ -274,7 +272,8 @@ public final class TelemetricServer {
         com.google.gson.JsonArray features = new com.google.gson.JsonArray();
         features.add("party");
         features.add("presence"); // PartyClient sends PRESENCE: online in a party = on Telos
-        features.add("drops");
+        features.add("shiny"); // Shiny Only list (ShinyOnly)
+        features.add("shiny_local"); // we report our Shiny Only character ourselves (ShinyOnly.report)
         o.add("features", features);
         return o.toString();
     }
@@ -285,8 +284,8 @@ public final class TelemetricServer {
         socket = null;
         welcomed = false;
         ModUsers.clear();
+        ShinyOnly.clear();
         PartyClient.onDisconnect();
-        DropReporter.get().onDisconnect();
         if (System.currentTimeMillis() - openedAt >= STABLE_MS) backoffMs = BACKOFF_MIN_MS;
         if (code == CLOSE_UNSUPPORTED) {
             stopped = true;
@@ -324,15 +323,18 @@ public final class TelemetricServer {
                 ModUsers.update(uuids);
                 return;
             }
-            if (type.equals("drop_ack")) {
-                DropReporter.get().onAck(o.has("ref") ? o.get("ref").getAsString() : null,
-                        o.has("status") ? o.get("status").getAsString() : "",
-                        o.has("retry_secs") ? o.get("retry_secs").getAsLong() : 0);
+            if (type.equals("shiny")) {
+                ShinyOnly.onList(o);
+                return;
+            }
+            if (type.equals("shiny_result")) {
+                ShinyOnly.onResult(o);
                 return;
             }
             if (!type.equals("welcome") && !type.equals("online")) return; // unknown types are ignored
             if (type.equals("welcome")) {
                 welcomed = true;
+                ShinyOnly.onHello(listener.uuid);
                 verified = o.has("verified") && o.get("verified").getAsBoolean();
                 String resume = verified && o.has("resume") ? o.get("resume").getAsString() : null;
                 boolean validResume = resume != null && !resume.isEmpty() && resume.length() <= 128
@@ -343,15 +345,13 @@ public final class TelemetricServer {
                     resumeUuid = validResume ? uuid : null;
                 });
                 if (o.has("interval_secs")) intervalSecs = Math.max(1, o.get("interval_secs").getAsInt());
-                boolean party = false, drops = false;
+                boolean party = false;
                 if (o.has("features") && o.get("features").isJsonArray()) {
                     for (var f : o.getAsJsonArray("features")) {
                         if (f.isJsonPrimitive() && f.getAsString().equals("party")) party = true;
-                        if (f.isJsonPrimitive() && f.getAsString().equals("drops")) drops = true;
                     }
                 }
                 PartyClient.onWelcome(party);
-                DropReporter.get().onWelcome(drops);
             }
             if (o.has("online")) {
                 online = Math.max(0, o.get("online").getAsInt());

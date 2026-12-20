@@ -77,6 +77,9 @@ public final class LootTracker {
 
         /** A kill of a named dungeon mob near you was counted, and {@code drops} got +1. */
         default void onMobKill(String mob, List<Drop> drops) {}
+
+        /** A loot bag of {@code bag}'s type popped and was counted (+1 on {@code bag:<group>}). */
+        default void onBag(Bag bag) {}
     }
 
     /**
@@ -696,5 +699,6 @@ public final class LootTracker {
             return;
         }
         store().addStat(BAG_PREFIX + bag.group(), 1);
+        for (Listener l : listeners) l.onBag(bag);
     }
 }

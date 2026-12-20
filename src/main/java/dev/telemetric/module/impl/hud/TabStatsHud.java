@@ -251,7 +251,10 @@ public class TabStatsHud extends LinesHudModule {
             if (r.font() == null) continue;
             for (int cp : r.text().codePoints().toArray()) {
                 if (Character.isWhitespace(cp)) continue;
-                return new HudIcon.Glyph(Character.toString(cp), r.font());
+                // your own mode icon in the shiny colours while you're on a Shiny Only character
+                boolean shiny = dev.telemetric.game.TelosCharacter.isModeGlyph(cp)
+                        && dev.telemetric.game.ShinyOnlyAdapter.selfActive();
+                return new HudIcon.Glyph(Character.toString(cp), r.font(), shiny);
             }
         }
         return null;

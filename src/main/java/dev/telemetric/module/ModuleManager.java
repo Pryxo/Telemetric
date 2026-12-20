@@ -219,7 +219,7 @@ public final class ModuleManager {
     public void tick() {
         tickCount++;
         for (Module module : modules) {
-            if (module.isToggleable() && !module.isEnabled()) continue;
+            if (module.isToggleable() && !module.isEnabled() && !module.ticksWhileDisabled()) continue;
             try {
                 module.onTick();
             } catch (RuntimeException e) {

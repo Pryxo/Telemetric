@@ -1,5 +1,7 @@
 package dev.telemetric.module.impl.combat;
 
+import dev.telemetric.data.BossTable;
+import dev.telemetric.data.TelosData;
 import dev.telemetric.hud.HudColor;
 import dev.telemetric.hud.HudModule;
 import dev.telemetric.module.Category;
@@ -26,7 +28,8 @@ import java.util.UUID;
 /** Ambush / Deathmark: a big title once per fight when a picked boss drops to the HP you set. */
 public final class AmbushDeathmarkHud extends HudModule {
 
-    private static final List<String> BOSSES = List.of("Asmodeus", "Seraphim", "True Seraph", "Valerion", "Nebula",
+    /** Ticked by default: the bosses that have Ambush / Deathmark. Every Boss.json boss can be picked. */
+    private static final List<String> DEFAULT_BOSSES = List.of("Asmodeus", "Seraphim", "True Seraph", "Valerion", "Nebula",
             "Ophanim", "True Ophan", "Cherubim", "Sylvaris", "Voided Omnipotent", "Raphael");
 
     /** A call that comes up this far below its HP the first time a bar is seen (joined mid-fight) is skipped. */
@@ -48,7 +51,7 @@ public final class AmbushDeathmarkHud extends HudModule {
     }
 
     private final MultiChoiceSetting bosses = add(new MultiChoiceSetting("Bosses", "Bosses the calls fire for",
-            () -> BOSSES, new LinkedHashSet<>(BOSSES)));
+            AmbushDeathmarkHud::allBosses, new LinkedHashSet<>(DEFAULT_BOSSES)).searchable());
     private final Call ambush = new Call("Ambush", 65, 0xFF4DA3FF);
     private final Call deathmark = new Call("Deathmark", 40, 0xFFB57BFF);
     private final List<Call> calls = List.of(ambush, deathmark);
@@ -70,6 +73,16 @@ public final class AmbushDeathmarkHud extends HudModule {
     private static final class Seen {
         final Set<Call> called = new HashSet<>();
         float pct = -1;
+    }
+
+    /** Every boss in Boss.json (deduplicated, in table order). */
+    private static List<String> allBosses() {
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for (BossTable.Boss b : TelosData.BOSSES.get().all()) {
+            if (b.name() != null && !b.name().isBlank()) names.add(b.name());
+        }
+        for (String d : DEFAULT_BOSSES) names.add(d);
+        return List.copyOf(names);
     }
 
     public AmbushDeathmarkHud() {

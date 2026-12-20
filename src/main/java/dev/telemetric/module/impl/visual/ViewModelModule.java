@@ -8,10 +8,16 @@ import dev.telemetric.setting.impl.ActionSetting;
 import dev.telemetric.setting.impl.BooleanSetting;
 import dev.telemetric.setting.impl.EnumSetting;
 import dev.telemetric.setting.impl.GroupSetting;
+import dev.telemetric.setting.impl.ModeSetting;
 import dev.telemetric.setting.impl.NumberSetting;
+import dev.telemetric.setting.impl.TextSetting;
+import dev.telemetric.ui.notification.Toasts;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Moves, rotates and scales your first-person hands and held items, and switches parts of the vanilla hand animations
@@ -78,6 +84,47 @@ public final class ViewModelModule extends Module {
         return new NumberSetting(name, description, 1, 0.1, 10, 0.05).withSuffix("x").withLabel(label);
     }
 
+    // ---- item whitelist (same pattern as Ready Alerts' "Add Item": scan picker + fixed slots of item names) ----
+
+    private static final int WHITELIST_SLOTS = 12;
+    private static final long SCAN_MS = 500;
+    private static final String PICK = "Choose…", NONE = "No items found";
+
+    private final GroupSetting whitelistGroup = add(new GroupSetting("Item Whitelist",
+            "Only move/rotate/scale the hand for certain items"));
+    private final BooleanSetting whitelistOn = add(whitelistGroup.child(new BooleanSetting("Only Listed Items",
+            "Position, rotation and size only apply while the hand holds a listed item (matched by name); "
+                    + "other items and the bare arm stay vanilla", false)));
+    private final ModeSetting addItem = add(whitelistGroup.child(new ModeSetting("Whitelist Add Item",
+            "Scans your hands and inventory. Pick an item to add it to the whitelist", PICK, this::scanOptions)
+            .withLabel("Add Item").searchable().notPersistent()));
+    /** Item names, blank = free slot. Each has a Remove button labelled with the name. */
+    private final List<TextSetting> whitelist = new ArrayList<>(WHITELIST_SLOTS);
+
+    private List<String> scanned = List.of(PICK);
+    private long scannedAt;
+
+    {
+        for (int i = 1; i <= WHITELIST_SLOTS; i++) {
+            TextSetting item = add(whitelistGroup.child(new TextSetting("Whitelist Item " + i,
+                    "Name of a whitelisted item", "", 64).visibleWhen(() -> false)));
+            ActionSetting remove = new ActionSetting("Whitelist Remove " + i, "Remove this item from the whitelist",
+                    item::reset) {
+                @Override
+                public String getLabel() {
+                    return "Remove " + item.get();
+                }
+            };
+            add(whitelistGroup.child(remove.visibleWhen(() -> !item.get().isBlank())));
+            whitelist.add(item);
+        }
+        addItem.onChange(v -> {
+            if (PICK.equals(v)) return;
+            if (!NONE.equals(v)) addWhitelisted(v);
+            addItem.set(PICK);
+        });
+    }
+
     private final GroupSetting hide = add(new GroupSetting("Hide", "Hide hands in some situations"));
     private final BooleanSetting hideEmpty = add(hide.child(new BooleanSetting("Hide Empty Hand",
             "Don't draw your bare arm when you hold nothing", false)));
@@ -90,8 +137,50 @@ public final class ViewModelModule extends Module {
         super("View Model", "Move, rotate and scale your hands and held items; tweak hand animations", Category.PLAYER);
         List<Setting<?>> watched = new ArrayList<>(transforms);
         watched.addAll(List.of(applyTo, mirror, swingSpeed, noSwing, noEquip, noAttackDip,
-                hideEmpty, hideOff, hideTitles, myMain, myOff, otherMain, otherOff));
+                hideEmpty, hideOff, hideTitles, myMain, myOff, otherMain, otherOff, whitelistOn));
+        watched.addAll(whitelist);
         syncOn(this::sync, watched.toArray(Setting[]::new));
+    }
+
+    private void addWhitelisted(String name) {
+        for (TextSetting t : whitelist) {
+            if (t.get().equalsIgnoreCase(name)) return;
+        }
+        for (TextSetting t : whitelist) {
+            if (!t.get().isBlank()) continue;
+            t.set(name);
+            scannedAt = 0;
+            Toasts.success("Added " + name + " to the View Model whitelist");
+            return;
+        }
+        Toasts.error("All " + WHITELIST_SLOTS + " whitelist slots are in use (remove one first)");
+    }
+
+    /** "Choose…", then every item name on the player that isn't listed yet (re-scanned at most every half second). */
+    private List<String> scanOptions() {
+        long now = System.currentTimeMillis();
+        if (now - scannedAt < SCAN_MS) return scanned;
+        scannedAt = now;
+        List<String> list = new ArrayList<>();
+        list.add(PICK);
+        for (String name : ViewModelAdapter.carriedItemNames()) {
+            boolean listed = false;
+            for (TextSetting t : whitelist) listed |= t.get().equalsIgnoreCase(name);
+            if (!listed) list.add(name);
+        }
+        if (list.size() == 1) list.add(NONE);
+        scanned = list;
+        return list;
+    }
+
+    /** Lower-case names, or empty when the whitelist is off (= every item). */
+    private Set<String> whitelistKeys() {
+        if (!whitelistOn.get()) return Set.of();
+        Set<String> keys = new HashSet<>();
+        for (TextSetting t : whitelist) {
+            if (!t.get().isBlank()) keys.add(t.get().trim().toLowerCase(Locale.ROOT));
+        }
+        return keys;
     }
 
     private void sync() {
@@ -108,7 +197,7 @@ public final class ViewModelModule extends Module {
                 },
                 swingSpeed.getFloat() / 100f, noSwing.get(), noEquip.get(), noAttackDip.get(),
                 hideEmpty.get(), hideOff.get(), hideTitles.get(), myMain.getFloat(), myOff.getFloat(),
-                otherMain.getFloat(), otherOff.getFloat()));
+                otherMain.getFloat(), otherOff.getFloat(), whitelistOn.get(), whitelistKeys()));
     }
 
     /** The seven sliders of one hand, inside its group. */

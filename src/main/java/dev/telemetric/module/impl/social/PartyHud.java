@@ -215,7 +215,8 @@ public final class PartyHud extends HudModule {
         }
         if (s != null && showMode.get() && s.modeGlyph() != 0 && s.modeFont().startsWith("telos:")) {
             mode = new Part(null, null, off, null, null,
-                    new HudIcon.Glyph(Character.toString(s.modeGlyph()), s.modeFont()));
+                    new HudIcon.Glyph(Character.toString(s.modeGlyph()), s.modeFont(),
+                            dev.telemetric.api.ShinyOnly.isPlayer(String.valueOf(m.uuid()))));
         }
         int level = s != null && !off ? s.level() : 0;
 

@@ -4,6 +4,7 @@
 	"package": "dev.telemetric.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"FontAccessor",
 		"AbstractContainerScreenAccessor",
 		"ArmorLayerMixin",
 		"AvatarRendererMixin",
@@ -17,6 +18,7 @@
 		"GuiMessageLineMixin",
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
+		"ClientCommonPacketListenerImplMixin",
 		"ClientPacketListenerMixin",
 		"ClientAdvancementsAccessor",
 		"ClientAdvancementsMixin",
@@ -45,6 +47,7 @@
 		"LivingEntityRendererMixin",
 		"LocalPlayerMixin",
 		"MouseHandlerMixin",
+		"MinecraftMixin",
 		"MultiPlayerGameModeMixin",
 		"PlayerTabOverlayMixin",
 		"RenderPipelinesAccessor",
