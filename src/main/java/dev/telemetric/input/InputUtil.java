@@ -54,6 +54,13 @@ public final class InputUtil {
         return (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
     }
 
+    /** Ctrl+Z by the key's label, so it's also right on layouts that move Z (QWERTZ). */
+    public static boolean isUndo(int key, int modifiers) {
+        if (!isCtrl(modifiers)) return false;
+        String label = GLFW.glfwGetKeyName(key, 0);
+        return label == null ? key == InputConstants.KEY_Z : label.equalsIgnoreCase("z");
+    }
+
     /**
      * Ctrl+C / Ctrl+X / Ctrl+V for a single-line field whose caret sits at the end: C copies the whole value, X copies
      * it and clears, V appends the clipboard (line breaks and tabs become spaces). Returns the new text, or null if

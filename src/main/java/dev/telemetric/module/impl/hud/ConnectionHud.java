@@ -46,6 +46,11 @@ public final class ConnectionHud extends HudModule {
         toggle.set(false);
     }
 
+    @Override
+    public void unhide() {
+        toggle.set(true);
+    }
+
     private static String label() {
         return TelemetricServer.connected() ? "Connected" : "Disconnected";
     }

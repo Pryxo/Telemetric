@@ -103,7 +103,6 @@ public final class TelemetricServer {
         if (ws != null) ws.sendClose(WebSocket.NORMAL_CLOSURE, "client stopping");
     }
 
-    /** True once the server has answered {@code hello} and the socket is still open. */
     /** Lower-case dashed UUID of the account the link said {@code hello} as, or null. */
     static String selfUuid() {
         String u = helloUuid;
@@ -115,6 +114,7 @@ public final class TelemetricServer {
         }
     }
 
+    /** True once the server has answered {@code hello} and the socket is still open. */
     public static boolean connected() {
         return welcomed && socket != null;
     }
@@ -129,10 +129,7 @@ public final class TelemetricServer {
         return connected() ? online : -1;
     }
 
-    /**
-     * Sends one binary frame (party traffic) after any that are still being written. False if not connected; a
-     * send that fails later just drops the frame (the link is reconnecting then anyway).
-     */
+    /** Sends one JSON text frame; same rules as {@link #sendBinary}. */
     static boolean sendText(String frame) {
         WebSocket ws = socket;
         if (ws == null || !welcomed) return false;
@@ -142,6 +139,10 @@ public final class TelemetricServer {
         return true;
     }
 
+    /**
+     * Sends one binary frame (party traffic) after any that are still being written. False if not connected; a
+     * send that fails later just drops the frame (the link is reconnecting then anyway).
+     */
     static boolean sendBinary(byte[] frame) {
         WebSocket ws = socket;
         if (ws == null || !welcomed) return false;
@@ -334,7 +335,7 @@ public final class TelemetricServer {
             if (!type.equals("welcome") && !type.equals("online")) return; // unknown types are ignored
             if (type.equals("welcome")) {
                 welcomed = true;
-                ShinyOnly.onHello(listener.uuid);
+                ShinyOnly.onWelcome();
                 verified = o.has("verified") && o.get("verified").getAsBoolean();
                 String resume = verified && o.has("resume") ? o.get("resume").getAsString() : null;
                 boolean validResume = resume != null && !resume.isEmpty() && resume.length() <= 128

@@ -53,7 +53,7 @@ public final class ChatAdapter {
         if (!ServerGate.onTelos()) return;
         ChatMessage message = convert(component, overlay);
         if (message.segments().isEmpty()) return;
-        if (!overlay) Telemetric.debug("Chat: {}", message.describe());
+        if (!overlay && Telemetric.debugLog) Telemetric.debug("Chat: {}", message.describe());
         ChatBus.dispatch(message);
     }
 

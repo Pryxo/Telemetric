@@ -22,8 +22,6 @@ public final class ShinyOnly {
     /** Full-UUID strings, lowercase with dashes. Replaced whole on every push. */
     private static volatile Set<String> players = Set.of();
     private static volatile Set<String> characters = Set.of();
-    /** Account the open socket said hello as. */
-    private static volatile String self;
     /** Gets the answer to the last {@link #request}, or null when none is waiting. */
     private static volatile Consumer<Result> pending;
     /** Set on every welcome, taken by {@link #takeReconnected}. */
@@ -56,12 +54,6 @@ public final class ShinyOnly {
     /** True while anyone is on a Shiny Only character (lets callers skip work). */
     public static boolean any() {
         return !players.isEmpty();
-    }
-
-    /** You are on a Shiny Only character right now. */
-    public static boolean selfActive() {
-        String s = self;
-        return s != null && players.contains(s);
     }
 
     /** A request is waiting for Telos. */
@@ -103,8 +95,7 @@ public final class ShinyOnly {
         return true;
     }
 
-    static void onHello(String uuid) {
-        self = normalize(uuid);
+    static void onWelcome() {
         reconnected = true;
     }
 

@@ -52,6 +52,11 @@ public final class StatusColorsHud extends HudModule {
         toggle.set(false);
     }
 
+    @Override
+    public void unhide() {
+        toggle.set(true);
+    }
+
     /** One title per tier, from your own status if it's known. */
     private static List<TitleLine> lines() {
         HeadStatusApi.HeadStatus own = HeadStatusCache.get(MojangSessionAdapter.playerUuid()).orElse(EXAMPLE);

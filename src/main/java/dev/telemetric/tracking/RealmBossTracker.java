@@ -151,7 +151,8 @@ public final class RealmBossTracker {
         ChatBus.on(COUNTER, m -> {
             if (tracking()) onCounter(m.group(0).trim(), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
         });
-        ChatBus.on(ANY_LINE, m -> { if (tracking()) onReadyLine(m.group(0).trim()); });        BossMenuAdapter.onMenuClosed(this::readMenu);
+        ChatBus.on(ANY_LINE, m -> { if (tracking()) onReadyLine(m.group(0).trim()); });
+        BossMenuAdapter.onMenuClosed(this::readMenu);
         TelosData.BOSSES.onChange(t -> clear());
         clear();
     }

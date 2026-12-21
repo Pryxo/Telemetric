@@ -104,6 +104,10 @@ public class ChatModule extends Module implements ChatView {
     private final ChatChannels channels = new ChatChannels(new ChatChannels.Server() {
         @Override public void command(String command) { PlayerAdapter.sendCommand(command); }
         @Override public void chat(String message) { PlayerAdapter.sendChat(message); }
+        @Override public void notSent(String channel, int messages) {
+            ChatAdapter.post(ChatStyle.reply("Couldn't switch to " + channel + " chat, so "
+                    + (messages == 1 ? "your message was" : messages + " messages were") + " not sent."));
+        }
     });
 
     public ChatModule() {
@@ -127,6 +131,7 @@ public class ChatModule extends Module implements ChatView {
 
     private void sync() {
         boolean on = isEnabled();
+        if (!on) leavePartyMode(); // typed messages go to the server again, so say so
         ChatHudAdapter.setHistory(on ? history.getInt() : ChatHudAdapter.VANILLA_HISTORY);
         String channelBefore = tabs.channelOf(tabs.active());
         boolean bar = on && tabsGroup.get();

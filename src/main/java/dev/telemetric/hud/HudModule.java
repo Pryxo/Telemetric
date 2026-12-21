@@ -379,6 +379,11 @@ public abstract class HudModule extends Module {
         setEnabled(false);
     }
 
+    /** HUD editor undo: reverses {@link #hide()}. Override both together. */
+    public void unhide() {
+        setEnabled(true);
+    }
+
 
     /** Unscaled content width. */
     public abstract int contentWidth(Render2D r, boolean preview);

@@ -108,6 +108,7 @@ public final class Telemetric implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             configManager.onShutdown();
             TrackingStore.saveAll();
+            dev.telemetric.stash.StashSession.get().saveNow(); // e.g. disconnected while the stash was open
             dev.telemetric.api.TelemetricServer.stop();
         });
 

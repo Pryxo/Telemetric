@@ -79,16 +79,30 @@ public final class ConfigModule extends Module {
     }
 
 
+    /** Saves into the selected profile. Asks first if that isn't the active one, since it overwrites its settings. */
     private void saveSelected() {
         String name = profile.get();
+        if (name.equals(Telemetric.get().config().getActiveProfile())) {
+            save(name);
+            return;
+        }
+        Confirm.show(new ConfirmRequest("Overwrite Profile",
+                "Replace the settings saved in '" + name + "' with your current ones?",
+                "Overwrite", "Cancel", () -> save(name), null));
+    }
+
+    private void save(String name) {
         if (Telemetric.get().config().saveProfile(name)) Toasts.success("Saved profile '" + name + "'");
         else Toasts.error("Could not save '" + name + "'");
         refreshProfiles();
     }
 
     private void loadSelected() {
+        ConfigManager config = Telemetric.get().config();
         String name = profile.get();
-        if (Telemetric.get().config().loadProfile(name)) Toasts.success("Loaded profile '" + name + "'");
+        // auto-save normally runs when the GUI closes: keep what was changed since then before switching away
+        if (!name.equals(config.getActiveProfile())) config.autoSaveProfile();
+        if (config.loadProfile(name)) Toasts.success("Loaded profile '" + name + "'");
         else Toasts.error("Could not load '" + name + "'");
         refreshProfiles();
     }

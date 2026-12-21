@@ -69,7 +69,8 @@ public class RealmSelectorScreen extends Screen {
      */
     private static String lastRegion;
     private int region;
-    private boolean regionPicked;
+    /** Name of the tab you clicked (null = your own region), so a refreshed list can't move you to another one. */
+    private String pickedRegion;
     private final List<Button> buttons = new ArrayList<>();
     private final List<Button> tabs = new ArrayList<>();
     /** API region id per tab (same index as {@link #tabs}), null if no live server of that region was seen. */
@@ -233,7 +234,7 @@ public class RealmSelectorScreen extends Screen {
         if (here != null) return;
         String before = myRegion;
         readServer();
-        if (here != null && (!java.util.Objects.equals(before, myRegion) || !regionPicked)) rebuild();
+        if (here != null && (!java.util.Objects.equals(before, myRegion) || pickedRegion == null)) rebuild();
     }
 
     /** Lays the buttons out again when a realm request comes back while the screen is open. */
@@ -247,13 +248,10 @@ public class RealmSelectorScreen extends Screen {
         tabIds.clear();
         List<LiveRegion> regions = liveRegions();
         if (regions.isEmpty()) return;
-        if (!regionPicked) {
-            region = 0;
-            for (int i = 0; i < regions.size(); i++) {
-                if (regions.get(i).name().equalsIgnoreCase(myRegion)) region = i;
-            }
+        region = 0;
+        for (int i = 0; i < regions.size(); i++) {
+            if (regions.get(i).name().equalsIgnoreCase(pickedRegion != null ? pickedRegion : myRegion)) region = i;
         }
-        region = Math.min(region, regions.size() - 1);
         LiveRegion g = regions.get(region);
         List<Entry> hubs = g.hubs().stream().filter(e -> !hidden.contains(e.name().toLowerCase(Locale.ROOT))).toList();
         int bw = 90; // fixed, so buttons don't resize as counts or servers change (it only grows for very long names)
@@ -262,6 +260,7 @@ public class RealmSelectorScreen extends Screen {
         int cols = Math.max(1, Math.min(6, (width - PAD * 2 + GAP) / (bw + GAP)));
         int gridW = cols * bw + (cols - 1) * GAP;
         int rows = (g.realms().size() + cols - 1) / cols;
+        int hubRows = Math.max(1, (hubs.size() + cols - 1) / cols); // wraps like the realms on narrow screens
         // "Previous" only shows if that server is in this region's live list
         String prev = null;
         if (previous != null) {
@@ -270,7 +269,7 @@ public class RealmSelectorScreen extends Screen {
             }
         }
         // "Previous" isn't part of the centred block. It hangs below, so the grid never jumps when it appears.
-        int totalH = TAB_H + GAP * 2 + rows * (BTN_H + GAP) + GAP + BTN_H;
+        int totalH = TAB_H + GAP * 2 + rows * (BTN_H + GAP) + GAP + hubRows * (BTN_H + GAP) - GAP;
         int left = (width - gridW) / 2, y = Math.max(PAD + 12 + (regionSwitch ? PING_H : 0), (height - totalH) / 2);
 
         // region tabs
@@ -295,13 +294,14 @@ public class RealmSelectorScreen extends Screen {
                     BTN_H, isHere(e.name())));
         }
         y += rows * (BTN_H + GAP) + GAP;
-        // hubs row (hubs, Missions), centred
-        int rowN = hubs.size();
-        int hx = (width - (rowN * bw + Math.max(0, rowN - 1) * GAP)) / 2;
-        for (Entry e : hubs) {
-            buttons.add(new Button(e.label(), e.join(), hx, y, bw, BTN_H, isHere(e.name())));
-            hx += bw + GAP;
+        // hub rows (hubs, Missions), each centred
+        for (int i = 0; i < hubs.size(); i++) {
+            int rowN = Math.min(cols, hubs.size() - i / cols * cols);
+            int hx = (width - (rowN * bw + (rowN - 1) * GAP)) / 2 + i % cols * (bw + GAP);
+            Entry e = hubs.get(i);
+            buttons.add(new Button(e.label(), e.join(), hx, y + i / cols * (BTN_H + GAP), bw, BTN_H, isHere(e.name())));
         }
+        y += (hubRows - 1) * (BTN_H + GAP);
         if (prev != null) {
             String label = "Previous: " + prev;
             int w = Math.max(bw, font.width(label) + 16);
@@ -382,8 +382,8 @@ public class RealmSelectorScreen extends Screen {
                     RegionSwitchAdapter.switchTo(id);
                     return true;
                 }
-                region = i;
-                regionPicked = true;
+                String label = t.label();
+                pickedRegion = label.substring(0, label.lastIndexOf(" ("));
                 layout();
                 return true;
             }

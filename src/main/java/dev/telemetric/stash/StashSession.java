@@ -44,6 +44,8 @@ public final class StashSession {
     /** Give up on a click that hasn't been answered after this long. */
     private static final long TIMEOUT_MS = 2500;
     private static final int MAX_SCAN_PAGES = 120;
+    /** Empty pages in a row from page 1 before a scan decides the whole stash is empty. */
+    private static final int MAX_EMPTY_LEAD = 30;
     /** After a mode-switch click, a screen that isn't the stash showing up this soon is taken to be Telos' confirm pop-up. */
     private static final long POPUP_WINDOW_MS = 4000;
     private static final long POPUP_RETRY_MS = 400;
@@ -67,9 +69,12 @@ public final class StashSession {
     private long lastPacket;
     private final Deque<Integer> queue = new ArrayDeque<>();
 
-    private enum Scan { NONE, FIRST, LAST, BACK }
+    private enum Scan { NONE, FIRST, LEAD, LAST, BACK }
     private Scan scan = Scan.NONE;
-    private StashPage scanFirst;
+    /** The empty pages before {@link #scanAnchor}, from page 1 on. */
+    private final List<StashPage> scanLead = new ArrayList<>();
+    /** The first page with items: the way back from the last page ends there (empty pages all look the same). */
+    private StashPage scanAnchor;
     private final List<StashPage> scanBack = new ArrayList<>();
     /** The page to walk to once a mode switch or scan finishes, or 0 for none. */
     private int pendingTarget;
@@ -390,6 +395,11 @@ public final class StashSession {
         store.saveIfDirty();
     }
 
+    /** Game exit: like {@link #flush}, but waits until the file is written. */
+    public void saveNow() {
+        store.saveNow();
+    }
+
     private void close() {
         store.saveIfDirty();
         reset();
@@ -405,8 +415,9 @@ public final class StashSession {
         queue.clear();
         scan = Scan.NONE;
         benchmark = false;
+        scanLead.clear();
         scanBack.clear();
-        scanFirst = null;
+        scanAnchor = null;
         pendingTarget = 0;
         pendingMode = null;
         justSwitched = false;
@@ -499,8 +510,9 @@ public final class StashSession {
         benchAnswerSum = benchAnswerMax = benchLoadSum = 0;
         queue.clear();
         pendingTarget = 0;
+        scanLead.clear();
         scanBack.clear();
-        scanFirst = null;
+        scanAnchor = null;
         scan = Scan.FIRST;
         queue.add(SLOT_FIRST);
     }
@@ -528,17 +540,27 @@ public final class StashSession {
 
     private void scanStep(StashPage live) {
         switch (scan) {
-            case FIRST -> {
-                scanFirst = live;
-                book().put(1, live);
+            case FIRST, LEAD -> {
+                book().put(scanLead.size() + 1, live);
                 store.markDirty();
-                scan = Scan.LAST;
-                queue.add(SLOT_LAST);
+                if (!live.isEmpty()) {
+                    scanAnchor = live;
+                    scan = Scan.LAST;
+                    queue.add(SLOT_LAST);
+                    return;
+                }
+                scanLead.add(live);
+                if (scanLead.size() >= MAX_EMPTY_LEAD) {
+                    finishEmptyScan();
+                } else {
+                    scan = Scan.LEAD;
+                    queue.add(SLOT_NEXT);
+                }
             }
             case LAST, BACK -> {
                 scanBack.add(live);
-                if (live.sameContent(scanFirst)) {
-                    finishScan(scanBack.size());
+                if (live.sameContent(scanAnchor)) {
+                    finishScan(scanLead.size() + scanBack.size());
                 } else if (scanBack.size() >= MAX_SCAN_PAGES) {
                     Telemetric.LOGGER.warn("Stash scan: stopped after {} pages", MAX_SCAN_PAGES);
                     scan = Scan.NONE;
@@ -553,23 +575,40 @@ public final class StashSession {
         }
     }
 
-    /** scanBack holds the pages count, count-1, ..., 1. */
+    /** scanLead holds the empty pages 1, 2, ...; scanBack the pages count, count-1, ... down to the first one with items. */
     private void finishScan(int count) {
         StashBook book = book();
         book.setPageCount(count);
+        for (int i = 0; i < scanLead.size(); i++) book.put(i + 1, scanLead.get(i));
         for (int i = 0; i < scanBack.size(); i++) book.put(count - i, scanBack.get(i));
         store.markDirty();
         store.saveIfDirty();
         scan = Scan.NONE;
+        page = scanLead.size() + 1;
+        scanLead.clear();
         scanBack.clear();
-        scanFirst = null;
-        page = 1;
+        scanAnchor = null;
         if (benchmark) reportBenchmark(count);
-        if (pendingTarget > 0) {
-            int target = pendingTarget;
-            pendingTarget = 0;
-            planRoute(target);
-        }
+        int target = pendingTarget > 0 ? pendingTarget : 1;
+        pendingTarget = 0;
+        planRoute(target);
+    }
+
+    /**
+     * Only empty pages found. Telos shows no page numbers, so they can't be counted: keep the count we had, or 1 if
+     * there was none (otherwise Auto Scan would repeat this on every open).
+     */
+    private void finishEmptyScan() {
+        StashBook book = book();
+        if (book.pageCount() == 0) book.setPageCount(1);
+        store.markDirty();
+        store.saveIfDirty();
+        scan = Scan.NONE;
+        benchmark = false;
+        scanLead.clear();
+        notice = "Only empty pages found, can't count them";
+        noticeUntil = now() + NOTICE_MS;
+        queue.add(SLOT_FIRST);
     }
 
     private void reportBenchmark(int pages) {

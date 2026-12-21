@@ -8,19 +8,24 @@ import java.util.Locale;
  * The server's chat mode ({@code /chat default|guild|group}), plus a queue that sends a message in another mode:
  * switch, wait for the server to confirm, send, then switch back. Chat tabs use it (the Guild tab means guild mode),
  * and so do the Toggle Guild / Group keys and {@code /ac /gc /grc}. Telos rate-limits chat, so sends are spaced by
- * {@link #SEND_GAP_MS}. A switch the server never confirms is dropped after {@link #TIMEOUT_MS}.
+ * {@link #SEND_GAP_MS}. A switch the server doesn't confirm within {@link #TIMEOUT_MS} is tried {@link #SWITCH_TRIES}
+ * times (you may not be in a guild / group); then the messages waiting for that mode are dropped and reported.
  * The commands go out through {@link Server}, and the Chat module ticks it.
  */
 public final class ChatChannels {
 
     public static final String DEFAULT = "default";
     static final long SEND_GAP_MS = 1100, TIMEOUT_MS = 3000;
+    static final int SWITCH_TRIES = 2;
 
     /** Where commands and messages go (the game). */
     public interface Server {
         void command(String command);
 
         void chat(String message);
+
+        /** The server never switched to {@code channel}, so {@code messages} queued messages were not sent. */
+        void notSent(String channel, int messages);
     }
 
     private enum State { IDLE, SWITCHING, SENDING, RESTORING }
@@ -33,6 +38,8 @@ public final class ChatChannels {
     private State state = State.IDLE;
     private String restoreTo = DEFAULT;
     private long stateSince, lastSent;
+    /** Unconfirmed switches in a row for the message at the head of the queue. */
+    private int switchTries;
     /** Mode switches we asked for that still owe us a confirmation line (hidden from chat). */
     private int ownSwitches;
     private long ownSwitchUntil;
@@ -97,6 +104,7 @@ public final class ChatChannels {
         mode = normalize(newMode);
         boolean own = false;
         if (state == State.SWITCHING) {
+            switchTries = 0;
             state = State.SENDING;
             stateSince = now;
             own = true;
@@ -112,7 +120,10 @@ public final class ChatChannels {
     }
 
     public void tick(long now) {
-        if (state != State.IDLE && now - stateSince > TIMEOUT_MS) state = State.IDLE; // the server never answered
+        if (state != State.IDLE && now - stateSince > TIMEOUT_MS) { // the server never answered
+            if (state == State.SWITCHING && ++switchTries >= SWITCH_TRIES) dropHead();
+            state = State.IDLE;
+        }
         if (ownSwitches > 0 && now > ownSwitchUntil) ownSwitches = 0;
         switch (state) {
             case IDLE -> {
@@ -148,6 +159,16 @@ public final class ChatChannels {
             }
             default -> { } // waiting for the server
         }
+    }
+
+    /** Gives up on the head message's mode: without this the switch would be sent again forever and block the queue. */
+    private void dropHead() {
+        switchTries = 0;
+        Queued head = queue.peekFirst();
+        if (head == null) return;
+        int before = queue.size();
+        queue.removeIf(q -> q.channel().equals(head.channel()));
+        server.notSent(head.channel(), before - queue.size());
     }
 
     private void requestSwitch(String channel, long now) {

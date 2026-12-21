@@ -126,6 +126,11 @@ public final class PerformanceHud extends LinesHudModule {
             stat.set(false);
         }
 
+        @Override
+        public void unhide() {
+            stat.set(true);
+        }
+
         /** Background, icons, Value Align and colours come from the Performance HUD's HUD Settings. */
         @Override
         protected HudModule styleOwner() {

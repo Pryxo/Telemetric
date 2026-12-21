@@ -2,19 +2,25 @@ package dev.telemetric.stash;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonWriter;
 import dev.telemetric.Telemetric;
 import dev.telemetric.config.AtomicFiles;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Saved stash pages, kept in {@code config/telemetric/saved/stash.json} per player UUID and per {@link StashMode}.
@@ -31,7 +37,14 @@ public final class StashStore {
     private final Path file;
     private final Map<String, EnumMap<StashMode, StashBook>> players = new HashMap<>();
     private boolean loaded;
-    private boolean dirty;
+    /** Volatile: a failed write on the saver thread sets it again. */
+    private volatile boolean dirty;
+    /** Writes the file off the client thread: a full stash is several MB and closing it would stutter otherwise. */
+    private final ExecutorService saver = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "telemetric-stash-save");
+        t.setDaemon(true);
+        return t;
+    });
 
     public StashStore(Path file) {
         this.file = file;
@@ -45,49 +58,81 @@ public final class StashStore {
 
     public void markDirty() { dirty = true; }
 
+    /** Writes unsaved changes in the background. A failed write stays dirty, so the next save tries again. */
     public void saveIfDirty() {
         if (!dirty) return;
         dirty = false;
-        JsonObject root = new JsonObject();
-        root.addProperty("version", VERSION);
-        JsonObject playersJson = new JsonObject();
-        players.forEach((player, books) -> {
-            JsonObject p = new JsonObject();
-            books.forEach((mode, book) -> p.add(mode.key(), bookToJson(book)));
-            playersJson.add(player, p);
-        });
-        root.add("players", playersJson);
+        String json;
         try {
-            AtomicFiles.writeString(file, root.toString());
+            json = toJson(); // on the caller's (client) thread: the books aren't thread-safe
         } catch (IOException e) {
-            Telemetric.LOGGER.error("Could not save {}", file, e);
+            dirty = true;
+            Telemetric.LOGGER.error("Could not serialise the stash", e);
+            return;
+        }
+        saver.execute(() -> {
+            try {
+                AtomicFiles.writeString(file, json);
+            } catch (IOException | RuntimeException e) {
+                dirty = true;
+                Telemetric.LOGGER.error("Could not save {}", file, e);
+            }
+        });
+    }
+
+    /** Game exit: saves and waits (at most 5 s) until everything is on disk. */
+    public void saveNow() {
+        saveIfDirty();
+        try {
+            saver.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException e) {
+            Telemetric.LOGGER.warn("Stash save didn't finish in time: {}", e.toString());
         }
     }
 
-
-    private static JsonObject bookToJson(StashBook book) {
-        JsonObject b = new JsonObject();
-        b.addProperty("pageCount", book.pageCount());
-        if (book.isKnownEmpty()) b.addProperty("empty", true);
-        JsonObject pages = new JsonObject();
-        book.pages().forEach((index, page) -> {
-            JsonObject pj = new JsonObject();
-            pj.addProperty("savedAt", page.savedAt());
-            JsonArray slots = new JsonArray();
-            for (int i = 0; i < StashPage.SLOTS; i++) {
-                String s = page.slot(i);
-                slots.add(s == null ? JsonNull.INSTANCE : JsonParser.parseString(s));
+    private String toJson() throws IOException {
+        StringWriter out = new StringWriter();
+        try (JsonWriter w = new JsonWriter(out)) {
+            w.beginObject().name("version").value(VERSION).name("players").beginObject();
+            for (Map.Entry<String, EnumMap<StashMode, StashBook>> player : players.entrySet()) {
+                w.name(player.getKey()).beginObject();
+                for (Map.Entry<StashMode, StashBook> book : player.getValue().entrySet()) {
+                    w.name(book.getKey().key());
+                    writeBook(w, book.getValue());
+                }
+                w.endObject();
             }
-            pj.add("slots", slots);
-            pages.add(Integer.toString(index), pj);
-        });
-        b.add("pages", pages);
-        if (!book.names().isEmpty()) {
-            JsonObject names = new JsonObject();
-            book.names().forEach((index, name) -> names.addProperty(Integer.toString(index), name));
-            b.add("names", names);
+            w.endObject().endObject();
         }
-        return b;
+        return out.toString();
+    }
+
+    private static void writeBook(JsonWriter w, StashBook book) throws IOException {
+        w.beginObject().name("pageCount").value(book.pageCount());
+        if (book.isKnownEmpty()) w.name("empty").value(true);
+        w.name("pages").beginObject();
+        for (Map.Entry<Integer, StashPage> e : book.pages().entrySet()) {
+            StashPage page = e.getValue();
+            w.name(Integer.toString(e.getKey())).beginObject().name("savedAt").value(page.savedAt());
+            w.name("slots").beginArray();
+            for (int i = 0; i < StashPage.SLOTS; i++) {
+                String item = page.slot(i);
+                if (item == null) w.nullValue();
+                else w.jsonValue(item); // already JSON text
+            }
+            w.endArray().endObject();
+        }
+        w.endObject();
+        if (!book.names().isEmpty()) {
+            w.name("names").beginObject();
+            for (Map.Entry<Integer, String> e : book.names().entrySet()) {
+                w.name(Integer.toString(e.getKey())).value(e.getValue());
+            }
+            w.endObject();
+        }
+        w.endObject();
     }
 
     private void ensureLoaded() {

@@ -18,7 +18,9 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -30,7 +32,7 @@ import java.util.List;
  *   backgrounds join into one panel (drag it away to undock),</li>
  *   <li>drag the corner handle, or scroll over an element, to resize it,</li>
  *   <li>right-click an element to reset its size, and use the arrow keys to nudge the selection (Shift for 10px),</li>
- *   <li>press Delete to switch the selected element off, and Esc to finish (back to the ClickGUI if it was opened from there).</li>
+ *   <li>press Delete (or Backspace) to switch the selected element off, Ctrl+Z to bring it back, and Esc to finish (back to the ClickGUI if it was opened from there).</li>
  * </ul>
  * Positions are stored in the elements' own settings, so they get saved with the active profile.
  */
@@ -54,6 +56,8 @@ public class HudEditorScreen extends Screen {
     private int resizeLeft, resizeTop;
     private final List<int[]> guides = new ArrayList<>(); // {vertical?1:0, position}
     private boolean saved;
+    /** Elements hidden with Delete since the editor opened, latest first (Ctrl+Z brings them back). */
+    private final Deque<HudModule> hidden = new ArrayDeque<>();
 
     public HudEditorScreen(boolean returnToGui) {
         super(Component.literal("HUD Editor"));
@@ -152,12 +156,19 @@ public class HudEditorScreen extends Screen {
         r.pushAlpha(open.get());
         String hint = elements.isEmpty()
                 ? "No HUD elements enabled — turn some on in the HUD panel of the ClickGUI"
-                : "Drag: move · Corner / scroll: resize · Right-click: reset size · Arrows: nudge · M: align (left / mid / right) · N: mirror text · Del: hide · Shift: no snap · Drop on an edge: link · Esc: done";
+                : "Drag: move · Corner / scroll: resize · Right-click: reset size · Arrows: nudge · M: align (left / mid / right) · N: mirror text · Del: hide · Ctrl+Z: undo hide · Shift: no snap · Drop on an edge: link · Esc: done";
         String text = r.trim(hint, sw - 20);
         int w = r.textWidth(text) + 12, h = r.fontHeight() + 7;
         int x = (sw - w) / 2, y = elements.isEmpty() ? sh / 2 - h / 2 : sh - h - 40;
         r.roundedRect(x, y, w, h, 3, ColorUtil.fade(p.panel(), 0.92));
         r.textCentered(text, sw / 2, y + 4, p.textMuted());
+        if (!hidden.isEmpty()) {
+            String undo = r.trim(hidden.peek().getName() + " hidden · Ctrl+Z to undo", sw - 20);
+            int uw = r.textWidth(undo) + 12;
+            int uy = y - h - 4;
+            r.roundedRect((sw - uw) / 2, uy, uw, h, 3, ColorUtil.fade(p.panel(), 0.92));
+            r.textCentered(undo, sw / 2, uy + 4, p.text());
+        }
         r.popAlpha();
     }
 
@@ -318,6 +329,13 @@ public class HudEditorScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
+        if (InputUtil.isUndo(key, event.modifiers())) {
+            if (dragging == null && !hidden.isEmpty()) {
+                selected = hidden.pop();
+                selected.unhide();
+            }
+            return true;
+        }
         if (selected != null && dragging == null) {
             int step = InputUtil.isShiftDown() ? 10 : 1;
             int dx = key == InputUtil.KEY_LEFT ? -step : key == InputUtil.KEY_RIGHT ? step : 0;
@@ -339,6 +357,7 @@ public class HudEditorScreen extends Screen {
             }
             if (key == InputUtil.KEY_DELETE || key == InputUtil.KEY_BACKSPACE) {
                 selected.hide();
+                hidden.push(selected);
                 selected = null;
                 return true;
             }

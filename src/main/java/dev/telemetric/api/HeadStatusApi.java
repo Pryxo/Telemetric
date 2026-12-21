@@ -96,7 +96,7 @@ public final class HeadStatusApi {
             realmsAt = System.currentTimeMillis();
             return list;
         }).exceptionally(e -> {
-            Telemetric.LOGGER.warn("[Telemetric] HeadStatus realm list failed: {}", e.getMessage());
+            Telemetric.LOGGER.warn("[Telemetric] HeadStatus realm list failed: {}", rootMessage(e));
             return realms;
         });
         return realmsLoad;
