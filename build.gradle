@@ -144,6 +144,11 @@ def generateEmojiFont = tasks.register("generateEmojiFont") {
 					g.drawImage(scaled, i * w, 0, null)
 				}
 				g.dispose()
+				// The font trims each glyph to its visible pixels, so frames would get different widths and push the text after
+				// them around. An invisible pixel (alpha 1) in the rightmost column any frame uses gives all frames one width.
+				def used = { int i, int x -> (0..<h).any { y -> (strip.getRGB(i * w + x, y) >>> 24) != 0 } }
+				int right = (w - 1..0).find { x -> (0..<frames.size()).any { i -> used(i, x) } } ?: 0
+				(0..<frames.size()).each { i -> if (!used(i, right)) strip.setRGB(i * w + right, h - 1, 0x01000000) }
 				if (frameCp + frames.size() - 2 > lastFrame) throw new GradleException("Too many image emoji frames (max ${lastFrame - firstFrame + 1} characters)")
 				def stripPath = img.substring(0, img.length() - 4) + ".frames.png"
 				def stripFile = new File(out, "assets/telemetric/textures/emoji/" + stripPath)
