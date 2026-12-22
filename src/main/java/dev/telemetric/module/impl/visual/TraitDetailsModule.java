@@ -28,7 +28,8 @@ public class TraitDetailsModule extends Module {
     }
 
     private List<Insert> describe(List<String> lines) {
-        if (!isEnabled() || (requireShift.get() && !InputUtil.isShiftDown())) return List.of();
+        if (!isEnabled()) return List.of();
+        if (requireShift.get() && !InputUtil.isShiftDown() && !TooltipAdapter.isPreview()) return List.of();
         TraitTable table = TelosData.TRAITS.get();
         List<Insert> out = new ArrayList<>(3);
         for (int i = 1; i < lines.size(); i++) {

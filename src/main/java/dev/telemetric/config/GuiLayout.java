@@ -136,6 +136,12 @@ public final class GuiLayout implements JsonSerializable {
         if (changed) pinsVersion++;
     }
 
+    /** Moves the pins of a module that became a member of {@code to}; their names get {@code prefix} in front. */
+    public void movePins(String from, String to, String prefix) {
+        List<String> old = pins.remove(from);
+        if (old != null) for (String name : old) setPinned(to, prefix + name, true);
+    }
+
     /** Bumped on every pin change, so the module rows rebuild their right-click menus. */
     public int pinsVersion() {
         return pinsVersion;

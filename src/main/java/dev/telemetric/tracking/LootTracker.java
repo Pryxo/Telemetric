@@ -276,8 +276,9 @@ public final class LootTracker {
         Set<Integer> present = new HashSet<>();
         Set<String> names = new java.util.LinkedHashSet<>(drops.keySet());
         names.addAll(bosses.keySet());
+        Map<String, List<DungeonAdapter.NamePlate>> plates = DungeonAdapter.namePlates(names);
         for (String mob : names) {
-            for (DungeonAdapter.NamePlate plate : DungeonAdapter.namePlates(mob)) {
+            for (DungeonAdapter.NamePlate plate : plates.getOrDefault(mob, List.of())) {
                 present.add(plate.id());
                 MobPlate old = mobPlates.get(plate.id());
                 boolean hit = old != null ? old.hit() : undoResent(plate.pos());

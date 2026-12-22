@@ -95,6 +95,28 @@ public abstract class Setting<T> {
         return (S) this;
     }
 
+    private String keyPrefix = "";
+    private boolean inline;
+
+    /** Identifies the setting within one ClickGUI row (pins, open dropdowns): the name, or "Member/Name" in a member. */
+    public String getUiKey() {
+        return keyPrefix + name;
+    }
+
+    /** Set by {@code Module.addMember}, since several members of one module can have a setting of the same name. */
+    public void setKeyPrefix(String prefix) {
+        keyPrefix = prefix;
+    }
+
+    /** Keeps a top-level group in the General section instead of giving it its own. */
+    public void inline() {
+        inline = true;
+    }
+
+    public boolean isInline() {
+        return inline;
+    }
+
     public String getDescription() {
         return description;
     }

@@ -162,9 +162,12 @@ public final class SharedData {
          * Completes with true when a new copy was downloaded and loaded.
          */
         private CompletableFuture<Boolean> checkForUpdate(String etag) {
-            HttpRequest.Builder req = DataRepo.request(path, Duration.ofSeconds(20));
-            if (etag != null && !etag.isEmpty()) req.header("If-None-Match", etag);
-            return DataRepo.HTTP.sendAsync(req.GET().build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+            // off-thread from the start: this also runs during client init
+            return dev.telemetric.api.Http.async(() -> {
+                        HttpRequest.Builder req = DataRepo.request(path, Duration.ofSeconds(20));
+                        if (etag != null && !etag.isEmpty()) req.header("If-None-Match", etag);
+                        return req.GET().build();
+                    }, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                     .thenApply(r -> {
                         if (r.statusCode() == 304) {
                             Telemetric.debug("Shared data {} is up to date", path);

@@ -7,7 +7,6 @@ import dev.telemetric.Telemetric;
 
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -40,8 +39,6 @@ public final class TelosApi {
     private static final int MAX_LOADING_TRIES = 12;
     /** Longest {@code Retry-After} we wait out automatically on a 429; longer ones are shown to the player. */
     private static final int MAX_AUTO_WAIT_S = 30;
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
 
     private static final Map<String, Cached> PROFILES = new ConcurrentHashMap<>();
     private static final Map<String, Cached> CHARACTERS = new ConcurrentHashMap<>();
@@ -150,7 +147,7 @@ public final class TelosApi {
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(new TelosException(0, "internal", "Bad request URL.", 0));
         }
-        return HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        return Http.client().sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((res, t) -> {
                     if (t != null) {
                         Telemetric.LOGGER.debug("Telos API {} failed", path, t);

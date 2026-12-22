@@ -131,14 +131,14 @@ final class GlyphAtlas {
         return new Glyph(pageIdx, at[0], at[1], bmp.width(), bmp.height(), bmp.offX(), bmp.offY());
     }
 
-    /** Texture id of a page, uploading it first if glyphs were added since the last upload. */
-    Identifier texture(int page) {
+    /** Texture of a page, uploaded first if glyphs were added since the last upload. */
+    DynamicTexture texture(int page) {
         Page p = pages.get(page);
         if (p.dirty) {
             p.texture.upload();
             p.dirty = false;
         }
-        return p.id;
+        return p.texture;
     }
 
     /** Drops every glyph (pages are kept and cleared, the first one is reused). */

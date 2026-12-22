@@ -96,7 +96,7 @@ public final class SettingList {
         for (Setting<?> setting : settings) {
             SettingComponent<?> c = SettingComponents.create(ctx, setting);
             c.setSearchVisibility(visibility.apply(setting));
-            if (c.isExpandable() && openNames.contains(setting.getName())) c.setExpanded(true, true);
+            if (c.isExpandable() && openNames.contains(setting.getUiKey())) c.setExpanded(true, true);
             rows.add(c);
         }
         this.orderVersion = module.getOrderVersion();
@@ -140,7 +140,7 @@ public final class SettingList {
     /** The names of the expandable settings that are open right now. */
     public Set<String> openNames() {
         Set<String> names = new LinkedHashSet<>();
-        for (SettingComponent<?> c : rows) if (c.isExpandable() && c.isExpanded()) names.add(c.getSetting().getName());
+        for (SettingComponent<?> c : rows) if (c.isExpandable() && c.isExpanded()) names.add(c.getSetting().getUiKey());
         return names;
     }
 
@@ -203,9 +203,9 @@ public final class SettingList {
         return ColorUtil.hsv(hue, hsv[1], hsv[2], 255);
     }
 
-    /** Every row can be pinned except the bind, which the right-click menu always shows. */
+    /** Every row can be pinned except the bind and member switches, which the right-click menu always shows. */
     private boolean pinnable(Setting<?> s) {
-        return s != module.getBind();
+        return s != module.getBind() && !module.isMemberSwitch(s);
     }
 
     private boolean overStar(SettingComponent<?> c, double mouseX, double mouseY) {

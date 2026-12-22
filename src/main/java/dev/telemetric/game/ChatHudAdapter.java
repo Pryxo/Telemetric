@@ -74,7 +74,7 @@ public final class ChatHudAdapter {
     private static volatile Map<String, String> emojiGlyphs = Map.of();
 
     /**
-     * Turns mod emoji codes ({@code :smile:}, from modEmojis.json) into glyphs.
+     * Turns mod emoji codes ({@code :smile:}, from modEmojis.json, plus the bags, {@code :royal_bag:}) into glyphs.
      * users' emojis show here too. The glyph is forced white (the bitmap has its own colours), keeps the run's click
      * and hover, and shows its code on hover. Codes split across styled runs stay text.
      */
@@ -115,7 +115,7 @@ public final class ChatHudAdapter {
     }
 
     private static Map<String, String> emojiGlyphs() {
-        EmojiTable table = TelosData.MOD_EMOJIS.get();
+        EmojiTable table = TelosData.modEmojis();
         if (table != emojiSource) {
             Map<String, String> m = new HashMap<>();
             for (EmojiTable.Category c : table.categories()) for (EmojiTable.Emoji e : c.emojis()) m.putIfAbsent(e.code(), e.glyph());

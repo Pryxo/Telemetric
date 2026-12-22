@@ -239,8 +239,6 @@ public final class EntityVisualsAdapter {
         if (level == null || self == null || !ServerGate.onTelos()) return;
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         double r2 = range * range;
-        List<Display.TextDisplay> tags = hpTags(level, self, range);
-        boolean boss = BossBarAdapter.hasBossBar();
         for (Entity e : level.entitiesForRendering()) {
             if (e.distanceToSqr(self) > r2) continue; // cheapest test first (you are always in range of yourself)
             // Entities that aren't drawn (Hide Players, their riders, hidden name tags) get no hitbox either.
@@ -253,7 +251,7 @@ public final class EntityVisualsAdapter {
             else if (e instanceof ArmorStand) kind = BoxKind.ARMOR_STAND;
             else if (e instanceof LivingEntity) kind = BoxKind.MOB;
             else if (e instanceof ItemEntity) kind = BoxKind.ITEM;
-            else if (e instanceof Interaction h && isTelosMob(h, tags, boss)) kind = BoxKind.MOB;
+            else if (e instanceof Interaction h && isTelosMob(h, level, self)) kind = BoxKind.MOB;
             else kind = BoxKind.OTHER;
             AABB b = e.getBoundingBox();
             // Telos spawns marker armor stands (no hitbox) to carry ability and projectile models, so show a small box for them.
@@ -282,12 +280,10 @@ public final class EntityVisualsAdapter {
         if (level == null || self == null || !ServerGate.onTelos()) return;
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         double r2 = range * range;
-        List<Display.TextDisplay> tags = hpTags(level, self, range);
-        boolean boss = BossBarAdapter.hasBossBar();
         for (Entity e : level.entitiesForRendering()) {
             if (e.distanceToSqr(self) > r2) continue;
             if (e instanceof Interaction hitbox) {
-                if (!isTelosMob(hitbox, tags, boss)) continue;
+                if (!isTelosMob(hitbox, level, self)) continue;
             } else if (!(e instanceof Mob mob) || !mob.isAlive() || mob.getHealth() <= 0 || mob.isInvisible()
                     || mob.isNoAi() || !mob.isPickable() || !mob.isAttackable()) {
                 continue;
@@ -310,6 +306,25 @@ public final class EntityVisualsAdapter {
      * A Telos mob hitbox: it has a model and either an HP text stack or, while a boss bar is showing, a boss-sized box
      * that's wide or tall. Bosses like Sylvaris only carry their HP in the boss bar, so they have no HP stack.
      */
+    private static boolean isTelosMob(Interaction hitbox, ClientLevel level, LocalPlayer self) {
+        // Hitboxes and Item Range ask every frame, but entities only move and change once per tick
+        if (mobLevel != level || mobTick != self.tickCount) {
+            mobLevel = level;
+            mobTick = self.tickCount;
+            MOBS.clear();
+            mobTags = hpTags(level);
+            mobBossBar = BossBarAdapter.hasBossBar();
+        }
+        return MOBS.computeIfAbsent(hitbox, h -> isTelosMob(h, mobTags, mobBossBar));
+    }
+
+    /** This tick's {@link #isTelosMob} answers and what they're worked out from. */
+    private static final java.util.Map<Interaction, Boolean> MOBS = new java.util.IdentityHashMap<>();
+    private static ClientLevel mobLevel;
+    private static int mobTick;
+    private static List<Display.TextDisplay> mobTags = List.of();
+    private static boolean mobBossBar;
+
     private static boolean isTelosMob(Interaction hitbox, List<Display.TextDisplay> tags, boolean bossBar) {
         if (!hasModel(hitbox)) return false;
         if (hasHpTag(hitbox, tags)) return true;
@@ -318,12 +333,11 @@ public final class EntityVisualsAdapter {
         return Math.min(b.getXsize(), b.getZsize()) >= BOSS_MIN_WIDTH || b.getYsize() >= BOSS_MIN_HEIGHT;
     }
 
-    /** Text displays near enough to be the HP stack of a hitbox within {@code range}. */
-    private static List<Display.TextDisplay> hpTags(ClientLevel level, LocalPlayer self, double range) {
-        double r = range + HP_TAG_ABOVE + 2, r2 = r * r;
+    /** Every text display (one of them may be the HP stack of a hitbox). */
+    private static List<Display.TextDisplay> hpTags(ClientLevel level) {
         List<Display.TextDisplay> tags = new ArrayList<>();
         for (Entity e : level.entitiesForRendering()) {
-            if (e instanceof Display.TextDisplay t && t.distanceToSqr(self) <= r2) tags.add(t);
+            if (e instanceof Display.TextDisplay t) tags.add(t);
         }
         return tags;
     }

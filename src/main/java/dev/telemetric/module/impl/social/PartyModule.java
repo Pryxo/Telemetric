@@ -109,6 +109,7 @@ public class PartyModule extends Module {
 
     public PartyModule() {
         super("Party", "Party with other Telemetric players: summon, shared HP / location, invites", Category.SOCIAL);
+        addMember(hud, true, false);
         PartyClient.setListener(new Listener());
         PartyChat.init(ModPaths.PARTY_CHAT_KEY, new ChatListener());
     }
@@ -118,9 +119,10 @@ public class PartyModule extends Module {
         return true;
     }
 
-    /** The Party HUD element. Register it after this module. */
-    public PartyHud hud() {
-        return hud;
+    /** The Party HUD's key must not bring the party connection back on. */
+    @Override
+    protected boolean memberKeyTurnsOn() {
+        return false;
     }
 
     @Override

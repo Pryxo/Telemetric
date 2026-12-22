@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,6 +30,8 @@ public final class TooltipAdapter {
 
     private static final List<Function<List<String>, List<Insert>>> EDITORS = new CopyOnWriteArrayList<>();
     private static boolean registered;
+    private static boolean preview;
+    private static ItemStack previewStack;
 
     private TooltipAdapter() {}
 
@@ -42,11 +45,29 @@ public final class TooltipAdapter {
         EDITORS.add(editor);
         if (registered) return;
         registered = true;
-        ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> edit(lines));
+        ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {
+            if (stack != previewStack && ServerGate.onTelos()) edit(lines);
+        });
     }
 
+    /** True while the editors run for a Settings window preview: show the text even if it needs a held key in game. */
+    public static boolean isPreview() { return preview; }
+
+    /** Runs the editors on a preview item's lines, on any server (render thread). */
+    static void editPreview(List<Component> lines) {
+        preview = true;
+        try {
+            edit(lines);
+        } finally {
+            preview = false;
+        }
+    }
+
+    /** The preview item drawn now: its lines already went through {@link #editPreview}, so the callback skips it. */
+    static void setPreviewStack(ItemStack stack) { previewStack = stack; }
+
     private static void edit(List<Component> lines) {
-        if (lines.isEmpty() || !ServerGate.onTelos()) return;
+        if (lines.isEmpty()) return;
         List<String> plain = new ArrayList<>(lines.size());
         for (Component c : lines) plain.add(c.getString());
         List<Insert> inserts = new ArrayList<>();

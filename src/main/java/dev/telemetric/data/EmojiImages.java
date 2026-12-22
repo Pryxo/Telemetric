@@ -13,17 +13,17 @@ import java.util.Map;
 
 /**
  * Image emojis from {@code modEmojis.json} ({@code "image": "custom/pog.png"} or {@code ".gif"}). The build task
- * {@code generateEmojiFont} gives each image a character in U+F700–U+F8FF (a GIF one per frame, in a row) and writes
- * {@code assets/telemetric/emoji_images.json}: {@code {"<image>": {"glyph": "<U+F700>", "delays": [ms, …]}}}
- * ({@code delays} only for GIFs). Text holds a GIF's first character; {@link #frame} swaps it for the current frame
+ * {@code generateEmojiFont} gives each image a character in U+F700–U+F7FF (a GIF's other frames: a row of characters from U+F0000 on) and writes
+ * {@code assets/telemetric/emoji_images.json}: {@code {"<image>": {"glyph": "<U+F700>", "frames": <code point of frame 1>, "delays": [ms, …]}}}
+ * ({@code frames} and {@code delays} only for GIFs). Text holds a GIF's first character; {@link #frame} swaps it for the current frame
  * while the font draws ({@code mixin/FontEmojiFrameMixin}). No Minecraft code here.
  */
 public final class EmojiImages {
 
-    private static final int FIRST = 0xF700, LAST = 0xF8FF;
+    private static final int FIRST = 0xF700, LAST = 0xF7FF;
 
-    /** A GIF: frame {@code i} is {@code base + i}, shown until {@code ends[i]} ms into the loop. */
-    private record Anim(int base, int[] ends) {}
+    /** A GIF: frame 0 is its text character, frame {@code i} is {@code rest + i - 1}, shown until {@code ends[i]} ms into the loop. */
+    private record Anim(int rest, int[] ends) {}
 
     private static final Map<String, String> GLYPHS;
     /** Indexed by first character − {@link #FIRST}; null = not animated. */
@@ -40,14 +40,14 @@ public final class EmojiImages {
                     String glyph = JsonFields.str(o, "glyph");
                     if (glyph.length() != 1) continue;
                     glyphs.put(en.getKey(), glyph);
-                    JsonElement delays = o.get("delays");
+                    JsonElement delays = o.get("delays"), rest = o.get("frames");
                     int cp = glyph.charAt(0);
-                    if (delays != null && delays.isJsonArray() && delays.getAsJsonArray().size() > 1 && cp >= FIRST && cp <= LAST) {
+                    if (rest != null && delays != null && delays.isJsonArray() && delays.getAsJsonArray().size() > 1 && cp >= FIRST && cp <= LAST) {
                         JsonArray d = delays.getAsJsonArray();
                         int[] ends = new int[d.size()];
                         int t = 0;
                         for (int i = 0; i < ends.length; i++) ends[i] = t += Math.max(1, d.get(i).getAsInt());
-                        ANIMS[cp - FIRST] = new Anim(cp, ends);
+                        ANIMS[cp - FIRST] = new Anim(rest.getAsInt(), ends);
                     }
                 }
             }
@@ -72,6 +72,6 @@ public final class EmojiImages {
         int t = (int) ((System.nanoTime() / 1_000_000L) % a.ends[a.ends.length - 1]);
         int i = 0;
         while (t >= a.ends[i]) i++;
-        return a.base + i;
+        return i == 0 ? codepoint : a.rest + i - 1;
     }
 }

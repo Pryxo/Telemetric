@@ -27,8 +27,9 @@ dependencies {
 }
 
 // Image emojis: a modEmojis.json entry with "image": "custom/foo.png" (or an animated "custom/foo.gif"; path in
-// assets/telemetric/textures/emoji/) instead of a "glyph" gets free characters (U+F700…U+F8FF, one per GIF frame)
-// and a font provider here, at build time. A GIF becomes a frame strip PNG (frames composed, max 64, max 32 px high);
+// assets/telemetric/textures/emoji/) instead of a "glyph" gets a free character (U+F700…U+F7FF; Telos uses U+F800+)
+// and a font provider here, at build time. A GIF becomes a frame strip PNG (frames composed, max 128, max 32 px high),
+// its frames after the first get characters from U+F0000 on (private use plane, 65k free);
 // data/EmojiImages + mixin/FontEmojiFrameMixin swap its first character for the current frame while drawing.
 // Output: the full font file (static providers + generated ones), the strips and the image map. See docs/data.md.
 def emojiFontSrc = file("src/main/resources/assets/minecraft/font/default.json")
@@ -111,14 +112,17 @@ def generateEmojiFont = tasks.register("generateEmojiFont") {
 			}
 		}
 
-		final int first = 0xF700, last = 0xF8FF, maxFrames = 64, maxHeight = 32
+		final int first = 0xF700, last = 0xF7FF, firstFrame = 0xF0000, lastFrame = 0xFFFFD, maxFrames = 128, maxHeight = 32
+		// JSON escape of a code point (surrogate pair above U+FFFF)
+		def esc = { int c -> Character.toChars(c).collect { String.format("\\u%04x", (int) it) }.join("") }
 		def map = [:]
 		def providers = []
-		int cp = first
+		int cp = first, frameCp = firstFrame
 		images.each { img ->
 			if (!(img ==~ /[a-z0-9_.\/-]+/)) throw new GradleException("modEmojis.json: image emoji '${img}': use only lowercase letters, digits, _ - . / in the path")
 			def file = new File(emojiTexDir, img)
 			if (!file.isFile()) throw new GradleException("modEmojis.json: image emoji '${img}' not found at ${file}")
+			if (cp > last) throw new GradleException("Too many image emojis (max ${last - first + 1})")
 			if (img.endsWith(".gif")) {
 				def (frames, delays) = readGif(file)
 				if (frames.isEmpty()) throw new GradleException("modEmojis.json: GIF '${img}' has no frames")
@@ -140,18 +144,18 @@ def generateEmojiFont = tasks.register("generateEmojiFont") {
 					g.drawImage(scaled, i * w, 0, null)
 				}
 				g.dispose()
-				if (cp + frames.size() - 1 > last) throw new GradleException("Too many image emoji frames (max ${last - first + 1} characters)")
+				if (frameCp + frames.size() - 2 > lastFrame) throw new GradleException("Too many image emoji frames (max ${lastFrame - firstFrame + 1} characters)")
 				def stripPath = img.substring(0, img.length() - 4) + ".frames.png"
 				def stripFile = new File(out, "assets/telemetric/textures/emoji/" + stripPath)
 				stripFile.parentFile.mkdirs()
 				javax.imageio.ImageIO.write(strip, "png", stripFile)
-				def chars = (0..<frames.size()).collect { String.format("\\u%04x", cp + it) }.join("")
+				def chars = (0..<frames.size()).collect { esc(it == 0 ? cp : frameCp + it - 1) }.join("")
 				providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${stripPath}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${chars}\"]}"
-				map[img] = "{\"glyph\": \"${String.format("\\u%04x", cp)}\", \"delays\": [${delays.join(", ")}]}"
-				cp += frames.size()
+				map[img] = "{\"glyph\": \"${esc(cp)}\", \"frames\": ${frameCp}, \"delays\": [${delays.join(", ")}]}"
+				cp++
+				frameCp += frames.size() - 1
 			} else {
-				if (cp > last) throw new GradleException("Too many image emoji frames (max ${last - first + 1} characters)")
-				def ch = String.format("\\u%04x", cp)
+				def ch = esc(cp)
 				providers << "    {\"type\": \"bitmap\", \"file\": \"telemetric:emoji/${img}\", \"ascent\": 7, \"height\": 9, \"chars\": [\"${ch}\"]}"
 				map[img] = "{\"glyph\": \"${ch}\"}"
 				cp++

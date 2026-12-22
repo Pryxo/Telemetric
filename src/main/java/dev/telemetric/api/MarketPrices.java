@@ -6,7 +6,6 @@ import com.google.gson.JsonParser;
 import dev.telemetric.Telemetric;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -30,8 +29,6 @@ public final class MarketPrices {
     /** A forced refresh within this time of the last answer for the same range is skipped (window opened and closed). */
     private static final long FORCE_MIN_GAP_MS = 10_000L;
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
 
     /** Ranges the server knows, as sent in {@code ?range=}. */
     public enum Range {
@@ -106,7 +103,7 @@ public final class MarketPrices {
         loadingRange = range;
         HttpRequest req = HttpRequest.newBuilder(URI.create(TelosApi.BASE + "/market/prices?range=" + range.id))
                 .timeout(TIMEOUT).header("User-Agent", "Telemetric").header("Accept", "application/json").GET().build();
-        HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((res, t) -> {
+        Http.client().sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((res, t) -> {
             try {
                 if (t != null || res.statusCode() != 200) {
                     Telemetric.LOGGER.debug("Market prices ({}) failed: {}", range.id,

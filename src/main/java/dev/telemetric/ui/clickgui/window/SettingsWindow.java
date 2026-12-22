@@ -298,9 +298,9 @@ public final class SettingsWindow extends UIComponent {
         }
     }
 
-    /** A top-level group becomes its own section, unless it's a reorderable row (those stay in General). */
+    /** A top-level group becomes its own section, unless it's a reorderable row or inline (those stay in General). */
     private static boolean isSectionHead(Setting<?> s) {
-        return s.isGroup() && s.getGroup() == null && !s.isMovable() && s.getAttachedTo() == null;
+        return s.isGroup() && s.getGroup() == null && !s.isMovable() && !s.isInline() && s.getAttachedTo() == null;
     }
 
     private static Setting<?> topOf(Setting<?> s) {
@@ -343,12 +343,12 @@ public final class SettingsWindow extends UIComponent {
         list.setPins(new SettingList.Pins() {
             @Override
             public boolean isPinned(Setting<?> setting) {
-                return layout.isPinned(name, setting.getName());
+                return layout.isPinned(name, setting.getUiKey());
             }
 
             @Override
             public void toggle(Setting<?> setting) {
-                layout.setPinned(name, setting.getName(), !isPinned(setting));
+                layout.setPinned(name, setting.getUiKey(), !isPinned(setting));
             }
         });
         return list;

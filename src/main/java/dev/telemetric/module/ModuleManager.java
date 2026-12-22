@@ -29,7 +29,6 @@ import dev.telemetric.module.impl.hud.WatermarkHud;
 import dev.telemetric.module.impl.misc.ChatColorsModule;
 import dev.telemetric.module.impl.misc.ConfigModule;
 import dev.telemetric.module.impl.misc.ServerPackCacheModule;
-import dev.telemetric.module.impl.misc.ShareSettingsModule;
 import dev.telemetric.module.impl.misc.HudSettingsModule;
 import dev.telemetric.module.impl.misc.InterfaceModule;
 import dev.telemetric.module.impl.misc.ThemeModule;
@@ -49,7 +48,6 @@ import dev.telemetric.module.impl.visual.CameraModule;
 import dev.telemetric.module.impl.visual.ViewModelModule;
 import dev.telemetric.module.impl.visual.CustomBagsModule;
 import dev.telemetric.module.impl.visual.SoundEditorModule;
-import dev.telemetric.module.impl.visual.SoundFinderModule;
 import dev.telemetric.module.impl.visual.FullbrightModule;
 import dev.telemetric.module.impl.visual.HealthBarModule;
 import dev.telemetric.module.impl.visual.HideArmorModule;
@@ -83,25 +81,31 @@ public final class ModuleManager {
         register(new ThemeModule());
         register(new InterfaceModule());
         register(new HudSettingsModule());
-        register(new ChatColorsModule());
         register(new ConfigModule());
-        register(new ShareSettingsModule());
         register(new ServerPackCacheModule());
 
         // Movement & Controls
         register(new AutoSprintModule());
         register(new KeybindsModule());
-        register(new KeepCursorModule());
+        register(new CombinedModule("UI Tweaks", "Small interface tweaks: cursor, chat colours, Tab list, boss bar and tooltip size",
+                Category.INVENTORY, true)
+                .withInline(new KeepCursorModule())
+                .withInline(new ChatColorsModule())
+                .withInline(new TabRealPercentModule())
+                .withInline(new BossBarScaleModule())
+                .withInline(new TooltipScaleModule()));
 
         // Combat (cooldowns come from the shared CooldownTracker; these HUD elements are listed in the Combat panel)
-        register(HeldCooldownHud.weapon());
-        register(HeldCooldownHud.ability());
-        register(new ArmorCooldownsHud());
+        register(new CombinedModule("Cooldowns", "Cooldown bars of your weapon, ability and armor", Category.COMBAT, false)
+                .with(HeldCooldownHud.weapon(), true)
+                .with(HeldCooldownHud.ability(), true)
+                .with(new ArmorCooldownsHud(), true));
         ReadyAlertsHud readyAlerts = register(new ReadyAlertsHud());
         for (var group : readyAlerts.groups()) register(group);
         ItemRangeModule abilityRange = ItemRangeModule.ability();
-        register(ItemRangeModule.weapon(abilityRange));
-        register(abilityRange);
+        register(new CombinedModule("Item Ranges", "Shows the range of the held weapon and ability", Category.COMBAT, false)
+                .with(ItemRangeModule.weapon(abilityRange), true)
+                .with(abilityRange, true));
         register(new AssassinStacksHud());
         register(new LowHealthWarningHud());
         register(new dev.telemetric.module.impl.combat.HpPotsHud());
@@ -124,8 +128,6 @@ public final class ModuleManager {
         register(new MinimapHud());
         register(new FullbrightModule());
         register(new CameraModule());
-        register(new BossBarScaleModule());
-        register(new TooltipScaleModule());
         register(new HitboxesModule());
         register(new PlayerSizeModule());
         register(new HideArmorModule());
@@ -135,12 +137,12 @@ public final class ModuleManager {
         register(new HidePlayersModule());
         register(new HideHudModule());
         register(new ItemRarityModule());
-        register(new ItemPricesModule()); // auction prices in item tooltips
-        register(new TraitDetailsModule());
+        register(new CombinedModule("Item Tooltips", "Auction prices and trait descriptions in item tooltips", Category.INVENTORY, false)
+                .with(new ItemPricesModule(), false)
+                .with(new TraitDetailsModule(), false));
         register(new HealthBarModule());
         register(new CustomBagsModule());
-        register(new SoundEditorModule()); // explorer for every sound: play, replace, mute
-        register(new SoundFinderModule()); // records every sound that plays, listed in the Sound Editor
+        register(new SoundEditorModule()); // explorer for every sound: play, replace, mute; member: Sound Finder
 
         // Dungeons & Bosses (Wayfinder and map only active in telos:dungeon/<n>)
         register(new WayfinderModule());
@@ -151,8 +153,7 @@ public final class ModuleManager {
         register(new ServerMessagesModule());
         register(new ModUserBadgeModule());
         register(new DiscordRpcModule());
-        PartyModule party = register(new PartyModule());
-        register(party.hud()); // Social → Party HUD (drawn only while Party is on)
+        register(new PartyModule()); // member: Party HUD
 
         // Test (panel only with /realm item permission)
         register(new dev.telemetric.module.impl.test.ItemExplorerModule());
@@ -168,7 +169,6 @@ public final class ModuleManager {
         register(TabStatsHud.generalInfo());
         register(TabStatsHud.characterInfo());
         register(TabStatsHud.statsInfo());
-        register(new TabRealPercentModule());
         register(new DpsMeterHud());
         register(new DpsLogHud());
         register(new DungeonInfoHud());
@@ -176,8 +176,9 @@ public final class ModuleManager {
         register(new PityCounterHud());
         register(new LifetimeStatsHud());
         register(new SessionStatsHud());
-        register(new dev.telemetric.module.impl.hud.DailyQuestHud());
-        register(new dev.telemetric.module.impl.hud.WeeklyQuestHud());
+        register(new CombinedModule("Quests", "Your daily and weekly quests with their progress", Category.STATS, false)
+                .with(new dev.telemetric.module.impl.hud.DailyQuestHud(), true)
+                .with(new dev.telemetric.module.impl.hud.WeeklyQuestHud(), true));
     }
 
     public <M extends Module> M register(M module) {
@@ -192,6 +193,8 @@ public final class ModuleManager {
         // Several instances of one class are allowed (e.g. the Performance HUD parts). Looking up by class gets the first.
         byClass.putIfAbsent(module.getClass(), module);
         modules.add(module);
+        // members come right after their host: loading a profile resets a host together with its members
+        for (Module member : module.getMembers()) register(member);
         return module;
     }
 

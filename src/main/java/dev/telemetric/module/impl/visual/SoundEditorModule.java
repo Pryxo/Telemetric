@@ -21,6 +21,7 @@ public final class SoundEditorModule extends Module {
         super("Sound Editor", "Browse, play and replace every game and server sound", Category.INVENTORY);
         add(new ActionSetting("Open Sound Editor", "Explorer for every sound: play, replace, mute",
                 SoundEditorScreen::open));
+        addMember(new SoundFinderModule(), true, false);
         syncOn(() -> SoundEditorAdapter.setEnabled(isEnabled()));
     }
 

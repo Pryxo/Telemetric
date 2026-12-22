@@ -1,5 +1,7 @@
 package dev.telemetric.module.impl.hud;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import dev.telemetric.Telemetric;
 import dev.telemetric.game.BossBarAdapter;
 import dev.telemetric.module.impl.visual.BossStageTrackerModule;
@@ -27,6 +29,7 @@ public final class DpsMeterHud extends LinesHudModule {
     static final String NEVER_HIDE = "Never Hide", ON_BOSSES = "Only on Bosses", HIDE_AFTER = "Hide After Xs";
     static final String PEAK_FIGHT = "Each Fight", PEAK_MINUTES = "After Minutes", PEAK_WORLD = "World Change",
             PEAK_RESTART = "Game Restart";
+    static final String CALC_FIGHT = "Whole Fight", CALC_WINDOW = "Last X Seconds", CALC_SMOOTH = "Smoothed";
 
     /** The pause that ends a fight when the meter never hides. There's no slider for it since the meter stays up anyway. */
     private static final long FIGHT_GAP_MS = 5000;
@@ -40,11 +43,15 @@ public final class DpsMeterHud extends LinesHudModule {
             .visibleWhen(() -> visibility.is(HIDE_AFTER)));
 
     private final BooleanSetting showDps = add(new BooleanSetting("Show DPS", "Damage per second of the current fight", true));
-    private final NumberSetting dpsWindow = add(new NumberSetting("DPS Window",
-            "DPS = damage of the last X seconds ÷ X. 0 = whole fight (total ÷ fight length)", 0, 0, 60, 1)
-            .withSuffix("s").visibleWhen(showDps::get));
+    private final ModeSetting dpsCalc = add(new ModeSetting("DPS Calculation",
+            "Whole Fight: total damage ÷ fight length. Last X Seconds: damage of the last X seconds ÷ X. "
+                    + "Smoothed: recent hits count more and fade out gradually, so the number moves without jumps",
+            CALC_FIGHT, CALC_FIGHT, CALC_WINDOW, CALC_SMOOTH).visibleWhen(() -> showDps.get() || peakShown()));
+    private final NumberSetting dpsTime = add(new NumberSetting("DPS Time",
+            "Seconds of damage the DPS looks at. Lower reacts faster, higher is steadier", 5, 1, 60, 1)
+            .withSuffix("s").visibleWhen(() -> (showDps.get() || peakShown()) && !dpsCalc.is(CALC_FIGHT)));
     private final BooleanSetting showPeak = add(new BooleanSetting("Show Peak DPS",
-            "Highest DPS you reached (the DPS row's top value, same DPS Window)", false));
+            "Highest DPS you reached (the DPS row's top value, same DPS Calculation)", false));
     private final ModeSetting peakReset = add(new ModeSetting("Reset Peak",
             "Each Fight: kept until the next fight starts. After Minutes: forgotten X minutes after it was set "
                     + "without a higher one. World Change: kept until you switch world/dimension (realm, dungeon, hub). "
@@ -105,8 +112,33 @@ public final class DpsMeterHud extends LinesHudModule {
         peakAt = -1;
     }
 
-    private long dpsWindowMs() {
-        return Math.round(dpsWindow.get() * 1000);
+    private boolean peakShown() {
+        return showPeak.get();
+    }
+
+    /** Fade time of the Smoothed mode. Half of DPS Time, so its hits are on average as old as in Last X Seconds. */
+    private double tauMs() {
+        return dpsTime.get() * 500;
+    }
+
+    /** The running fight's DPS by the chosen <i>DPS Calculation</i>. */
+    private double currentDps(long now) {
+        if (dpsCalc.is(CALC_WINDOW)) return tracker.dps(now, Math.round(dpsTime.get() * 1000));
+        if (dpsCalc.is(CALC_SMOOTH)) return tracker.smoothedDps(now, tauMs());
+        return tracker.dps(now);
+    }
+
+    /** Configs and share codes from before <i>DPS Calculation</i> have a "DPS Window" instead (0 = whole fight). */
+    @Override
+    public void fromJson(JsonObject json) {
+        if (json.get("settings") instanceof JsonObject values && !values.has(dpsCalc.getName())
+                && values.get("DPS Window") instanceof JsonElement old
+                && old.isJsonPrimitive() && old.getAsJsonPrimitive().isNumber()) {
+            double window = old.getAsDouble();
+            dpsCalc.set(window > 0 ? CALC_WINDOW : CALC_FIGHT);
+            if (window > 0) dpsTime.set(window);
+        }
+        super.fromJson(json);
     }
 
     @Override
@@ -134,7 +166,7 @@ public final class DpsMeterHud extends LinesHudModule {
 
         for (DamageNumber n : DamageFeed.thisTick()) {
             if (!tracker.active(now, timeoutMs()) && peakReset.is(PEAK_FIGHT)) resetPeak(); // this hit starts a fight
-            tracker.add(now, n.amount(), timeoutMs());
+            tracker.add(now, n.amount(), timeoutMs(), tauMs());
             if (hideNumbers.get()) DamageNumberAdapter.hide(n.entityId());
         }
         if (showMax.get() && resetMax.get()) tracker.expireMax(now, Math.round(resetMaxAfter.get() * 1000));
@@ -143,7 +175,7 @@ public final class DpsMeterHud extends LinesHudModule {
             resetPeak();
         }
         if (tracker.active(now, timeoutMs())) {
-            double dps = tracker.dps(now, dpsWindowMs());
+            double dps = currentDps(now);
             if (dps > peak) {
                 peak = dps;
                 peakAt = now;
@@ -184,7 +216,7 @@ public final class DpsMeterHud extends LinesHudModule {
         long now = now();
         boolean running = tracker.active(now, timeoutMs());
         java.util.Map<String, Row> out = new java.util.LinkedHashMap<>();
-        out.put(DPS, new Row(DPS, fmt(running ? tracker.dps(now, Math.round(dpsWindow.get() * 1000)) : 0)));
+        out.put(DPS, new Row(DPS, fmt(running ? currentDps(now) : 0)));
         out.put(PEAK, hitRow(PEAK, peak));
         out.put(MAX_HIT, hitRow(MAX_HIT, tracker.max()));
         out.put(LAST_HIT, hitRow(LAST_HIT, tracker.last()));
@@ -206,7 +238,7 @@ public final class DpsMeterHud extends LinesHudModule {
 
         // DPS drops to 0 once the fight ended (a frozen clock kept the last value forever); Max/Total stay.
         boolean running = tracker.active(now, timeoutMs());
-        String dps = fmt(running ? tracker.dps(now, Math.round(dpsWindow.get() * 1000)) : 0);
+        String dps = fmt(running ? currentDps(now) : 0);
         List<Line> rows = new ArrayList<>();
         if (showDps.get()) rows.add(new Line("DPS", dps));
         if (showPeak.get()) rows.add(hit("Peak DPS", peak));

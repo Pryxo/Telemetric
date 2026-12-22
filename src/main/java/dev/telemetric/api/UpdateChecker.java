@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import dev.telemetric.Telemetric;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -23,8 +22,6 @@ public final class UpdateChecker {
     public static final String MODRINTH = "https://modrinth.com/mod/telemetric";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=30";
 
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
 
     /** Newer release: tag without the leading {@code v} and its page. Null if none (or not checked yet). */
     public record Release(String version, String url) {}
@@ -48,7 +45,7 @@ public final class UpdateChecker {
         HttpRequest req = HttpRequest.newBuilder(URI.create(API)).timeout(Duration.ofSeconds(15))
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Telemetric-Mod").GET().build();
-        return HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+        return Http.client().sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
             if (res.statusCode() != 200) {
                 Telemetric.LOGGER.warn("Update check: GitHub answered {}", res.statusCode());
                 return null;

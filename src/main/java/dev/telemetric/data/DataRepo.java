@@ -1,20 +1,16 @@
 package dev.telemetric.data;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 
 /**
  * The shared data repo (<a href="https://github.com/Pryxo/Telemetric-Data">Pryxo/Telemetric-Data</a>, the git
- * submodule {@code data/}). Holds the base URL and the one HTTP client every download uses.
+ * submodule {@code data/}). Holds the base URL and builds the requests ({@code api/Http} sends them).
  */
 public final class DataRepo {
 
     public static final String BASE_URL = "https://raw.githubusercontent.com/Pryxo/Telemetric-Data/main/";
-
-    static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
     private DataRepo() {}
 

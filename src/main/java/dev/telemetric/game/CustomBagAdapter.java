@@ -109,6 +109,8 @@ public final class CustomBagAdapter {
 
     private static final Map<String, Decoded> CACHE = new HashMap<>();
     private static final Set<String> DECODING = new HashSet<>();
+    /** Pictures decoded at the same time. */
+    private static final java.util.concurrent.Semaphore DECODERS = new java.util.concurrent.Semaphore(2);
     /** Bag key → modified time of a picture file that failed to decode (not retried until the file changes). */
     private static final Map<String, FileTime> FAILED = new HashMap<>();
 
@@ -128,13 +130,40 @@ public final class CustomBagAdapter {
 
     public static void setSettings(Settings s) {
         settings = s;
-        if (s != null) {
-            ensureTicker();
-            for (Bag bag : TelosData.BAGS.get().list()) {
-                Path img = file(bag.key(), IMAGE_EXT);
-                if (img != null) warm(bag.key(), img);
-            }
+        ensureTicker();
+        if (s != null && ServerGate.onTelos()) warmAll();
+    }
+
+    private static void warmAll() {
+        for (Bag bag : TelosData.BAGS.get().list()) {
+            Path img = file(bag.key(), IMAGE_EXT);
+            if (img != null) warm(bag.key(), img);
         }
+    }
+
+    /** Decoded pictures stay this long after the module was turned off or you left Telos. */
+    private static final long KEEP_MS = 30_000;
+    private static boolean wasWanted;
+    private static long lastWantedMs;
+
+    /** Decoded pictures (up to ~64 MB each) are only kept while bags can drop: loaded on joining Telos, freed after leaving. */
+    private static void tickMemory() {
+        boolean wanted = settings != null && ServerGate.onTelos();
+        if (wanted && !wasWanted) warmAll();
+        wasWanted = wanted;
+        long now = System.currentTimeMillis();
+        if (wanted || previewing || anim != null) {
+            lastWantedMs = now;
+            return;
+        }
+        if (now - lastWantedMs < KEEP_MS) return;
+        List<Decoded> old;
+        synchronized (CACHE) {
+            if (CACHE.isEmpty()) return;
+            old = List.copyOf(CACHE.values());
+            CACHE.clear();
+        }
+        old.forEach(CustomBagAdapter::close);
     }
 
     /** The bag's custom file with one of these extensions, or null. */
@@ -295,6 +324,7 @@ public final class CustomBagAdapter {
                     if (d != null && d.mtime().equals(mtime) && d.maxPx() == px) return;
                 }
                 AnimatedPicture picture;
+                DECODERS.acquireUninterruptibly();
                 try {
                     picture = AnimatedPicture.load(file, px);
                 } catch (IOException | RuntimeException e) {
@@ -302,6 +332,8 @@ public final class CustomBagAdapter {
                         FAILED.put(key, mtime);
                     }
                     throw e;
+                } finally {
+                    DECODERS.release();
                 }
                 synchronized (FAILED) {
                     FAILED.remove(key);
@@ -329,6 +361,7 @@ public final class CustomBagAdapter {
             }
         }, "telemetric-bag-decode");
         t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY); // runs while you join: don't compete with the game
         t.start();
     }
 
@@ -477,6 +510,7 @@ public final class CustomBagAdapter {
     private static void tick() {
         tickWorldChange();
         tickPendingTotem();
+        tickMemory();
         if (reopen != null && --reopenIn <= 0) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen == null) mc.setScreen(reopen);

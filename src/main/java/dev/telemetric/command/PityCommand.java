@@ -135,7 +135,7 @@ final class PityCommand {
         return out;
     }
 
-    /** Appends {@code text} in the shiny colours (animated while Misc → Chat Colors is on), like the drop line. */
+    /** Appends {@code text} in the shiny colours (animated while UI Tweaks → Chat Colors is on), like the drop line. */
     private static void shiny(ChatText out, String text, int styles) {
         out.add(text, ShinyColors.START, styles | ChatText.SHINY);
     }

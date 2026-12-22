@@ -6,7 +6,10 @@ import dev.telemetric.module.Module;
 import dev.telemetric.ui.render.Render2D;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /** Shared placement and drawing of HUD elements (used by the in-game overlay, the editor and the ClickGUI). */
 public final class HudRenderer {
@@ -22,16 +25,71 @@ public final class HudRenderer {
         return list;
     }
 
+    /**
+     * What the in-game overlay works out once per draw pass ({@link Render2D#drawPass}): the shown elements, what each
+     * one is docked to, and its rectangle. The HUD editor (preview) moves elements between draws, so it never uses it.
+     */
+    private static final class Live {
+        long pass = -1;
+        int sw, sh;
+        List<HudModule> active = List.of();
+        final Map<HudModule, Optional<HudModule>> targets = new IdentityHashMap<>();
+        final Map<HudModule, int[]> bounds = new IdentityHashMap<>();
+    }
+
+    private static final Live LIVE = new Live();
+
+    private static Live live() {
+        long pass = Render2D.drawPass();
+        if (LIVE.pass != pass) {
+            LIVE.pass = pass;
+            LIVE.targets.clear();
+            LIVE.bounds.clear();
+            LIVE.active = activeElements();
+        }
+        return LIVE;
+    }
+
+    /** {@link #activeElements()} for the in-game overlay (only between Render2D begin and end). */
+    static List<HudModule> liveElements() {
+        return live().active;
+    }
+
+    private static List<HudModule> active(boolean preview) {
+        return preview ? activeElements() : live().active;
+    }
+
+    private static HudModule target(HudModule m, boolean preview) {
+        if (preview) return linkTarget(m);
+        Live live = live();
+        Optional<HudModule> t = live.targets.get(m);
+        if (t == null) live.targets.put(m, t = Optional.ofNullable(linkTarget(m)));
+        return t.orElse(null);
+    }
+
     /** The screen rectangle {x, y, w, h} of an element, in GUI units (docked elements follow their target). */
     public static int[] bounds(Render2D r, HudModule m, int sw, int sh, boolean preview) {
+        if (preview) return groupBounds(r, m, sw, sh, true);
+        Live live = live();
+        if (live.sw != sw || live.sh != sh) {
+            live.sw = sw;
+            live.sh = sh;
+            live.bounds.clear();
+        }
+        int[] b = live.bounds.get(m);
+        if (b == null) live.bounds.put(m, b = groupBounds(r, m, sw, sh, false));
+        return b;
+    }
+
+    private static int[] groupBounds(Render2D r, HudModule m, int sw, int sh, boolean preview) {
         int[] b = rawBounds(r, m, sw, sh, preview, 0);
-        HudModule root = root(m);
-        if (root == m && !hasDockedChildren(m)) return b;
+        HudModule root = root(m, preview);
+        if (root == m && !hasDockedChildren(m, preview)) return b;
         // keep the whole docked group on screen: shift every member by the same amount (a member that shrank/grew
         // would otherwise push its neighbours past the edge)
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
-        for (HudModule e : activeElements()) {
-            if (root(e) != root) continue;
+        for (HudModule e : active(preview)) {
+            if (root(e, preview) != root) continue;
             int[] o = e == m ? b : rawBounds(r, e, sw, sh, preview, 0);
             minX = Math.min(minX, o[0]); minY = Math.min(minY, o[1]);
             maxX = Math.max(maxX, o[0] + o[2]); maxY = Math.max(maxY, o[1] + o[3]);
@@ -43,24 +101,24 @@ public final class HudRenderer {
     }
 
     /** The undocked element at the base of {@code m}'s link chain ({@code m} itself when not linked). */
-    private static HudModule root(HudModule m) {
+    private static HudModule root(HudModule m, boolean preview) {
         HudModule cur = m;
         for (int i = 0; i < 16; i++) {
-            HudModule t = linkTarget(cur);
+            HudModule t = target(cur, preview);
             if (t == null) return cur;
             cur = t;
         }
         return cur;
     }
 
-    private static boolean hasDockedChildren(HudModule m) {
-        for (HudModule e : activeElements()) if (e != m && linkTarget(e) == m) return true;
+    private static boolean hasDockedChildren(HudModule m, boolean preview) {
+        for (HudModule e : active(preview)) if (e != m && target(e, preview) == m) return true;
         return false;
     }
 
     private static int[] rawBounds(Render2D r, HudModule m, int sw, int sh, boolean preview, int depth) {
         int w = m.scaledWidth(r, preview), h = m.scaledHeight(r, preview);
-        HudModule target = depth < 16 ? linkTarget(m) : null;
+        HudModule target = depth < 16 ? target(m, preview) : null;
         if (target != null) {
             int[] t = rawBounds(r, target, sw, sh, preview, depth + 1);
             int off = m.linkOffset();
@@ -115,9 +173,9 @@ public final class HudRenderer {
     private static void joinFrame(Render2D r, HudModule m, int[] b, int sw, int sh, boolean preview) {
         int corners = Render2D.CORNERS_ALL;
         boolean top = false, bottom = false;
-        for (HudModule o : activeElements()) {
+        for (HudModule o : active(preview)) {
             if (o == m || (!preview && !o.hasData())) continue;
-            if (linkTarget(o) != m && linkTarget(m) != o) continue;
+            if (target(o, preview) != m && target(m, preview) != o) continue;
             int[] n = bounds(r, o, sw, sh, preview);
             boolean xOverlap = n[0] < b[0] + b[2] && n[0] + n[2] > b[0];
             boolean yOverlap = n[1] < b[1] + b[3] && n[1] + n[3] > b[1];

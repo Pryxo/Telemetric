@@ -422,7 +422,7 @@ public final class PityCounterHud extends LinesHudModule {
         ChatAdapter.post(line);
     }
 
-    /** Appends {@code text} in the shiny colours (animated while Misc → Chat Colors is on). */
+    /** Appends {@code text} in the shiny colours (animated while UI Tweaks → Chat Colors is on). */
     private static void shiny(ChatText line, String text, int styles) {
         line.add(text, ShinyColors.START, styles | ChatText.SHINY);
     }

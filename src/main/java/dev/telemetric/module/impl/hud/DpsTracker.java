@@ -13,15 +13,19 @@ final class DpsTracker {
 
     private long start = -1, lastHitTime = -1, maxTime = -1;
     private double total, max, last;
+    /** Damage of the fight, each hit faded by its age (e^(-age / tau)), as of {@code lastHitTime}. */
+    private double faded;
     private int hits;
 
-    void add(long now, double amount, long timeoutMs) {
+    /** {@code tauMs} is the fade time for {@link #smoothedDps}. */
+    void add(long now, double amount, long timeoutMs, double tauMs) {
         if (!active(now, timeoutMs)) {
             start = now;
-            total = max = 0;
+            total = max = faded = 0;
             hits = 0;
             recent.clear();
         }
+        faded = faded * Math.exp(-(now - lastHitTime) / tauMs) + amount;
         lastHitTime = now;
         recent.addLast(new long[]{now, Double.doubleToRawLongBits(amount)});
         while (now - recent.peekFirst()[0] > MAX_WINDOW_MS) recent.pollFirst();
@@ -44,7 +48,7 @@ final class DpsTracker {
 
     void reset() {
         start = lastHitTime = maxTime = -1;
-        total = max = last = 0;
+        total = max = last = faded = 0;
         hits = 0;
         recent.clear();
     }
@@ -78,6 +82,18 @@ final class DpsTracker {
         for (long[] h : recent) if (end - h[0] < windowMs) sum += Double.longBitsToDouble(h[1]);
         double secs = Math.max(1.0, Math.min(windowMs, duration(end)) / 1000.0);
         return sum / secs;
+    }
+
+    /**
+     * Exponential moving average of the damage rate: a hit's weight fades with its age (time constant {@code tauMs}).
+     * Works on real time, so the tick rate and same-tick hits don't matter. Divided by the weight of the fight so far
+     * (at least 1 s), so it doesn't start too low.
+     */
+    double smoothedDps(long end, double tauMs) {
+        if (start < 0) return 0;
+        double now = faded * Math.exp(-Math.max(0, end - lastHitTime) / tauMs);
+        double weight = 1 - Math.exp(-Math.max(1000, duration(end)) / tauMs);
+        return now / (tauMs / 1000.0 * weight);
     }
 
     double total() { return total; }

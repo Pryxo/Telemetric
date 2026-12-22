@@ -5,7 +5,11 @@ import dev.telemetric.ui.render.Render2D;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix3x2fStack;
 
 import java.util.HashMap;
@@ -26,8 +30,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * the same string: one string never switches font as a whole just because it contains a symbol.
  * <p>
  * Compatibility: no mixins and no vanilla font resources: own textures ({@code telemetric:uifont/*}), drawn as plain
- * {@code GUI_TEXTURED} blits, so font / text-rendering mods are not touched. Glyphs are blits, i.e. drawn in
- * submission order with fills (vanilla text is always drawn after the fills of its stratum).
+ * {@code GUI_TEXTURED} quads, so font / text-rendering mods are not touched. A string is one GUI element
+ * ({@link GlyphBatch}), drawn in submission order with fills (vanilla text is always drawn after the fills of its stratum).
  * <p>
  * MC adapter (with {@link GlyphAtlas}). Render thread only, except {@link #preload}.
  */
@@ -41,6 +45,7 @@ public final class UiFont {
     static final int SUBPIXEL = 3;
     /** Raster sizes (px per em) outside this range are clamped and the result scaled. */
     private static final float MIN_PX = 4f, MAX_PX = 160f;
+    private static final float TEXEL = 1f / GlyphAtlas.PAGE;
 
     /** Same bits as {@link Render2D#textStyleBits()}. */
     public static final int BOLD = 1, ITALIC = 2, UNDERLINE = 4, STRIKE = 8;
@@ -92,7 +97,14 @@ public final class UiFont {
                         r.advance(cp);
                         b.advance(cp);
                     }
-                    r.rasterize('A', 12, 0, false);
+                    // a cold rasterizer takes ~60 ms for the first alphabet, which was a hitch when the first GUI opened
+                    for (float px = 12; px <= 30; px += 6)
+                        for (int cp = 0x21; cp < 0x7F; cp++) {
+                            r.rasterize(cp, px, 0, false);
+                            b.rasterize(cp, px, 0, false);
+                        }
+                    r.clearSized();
+                    b.clearSized();
                     FAMILIES.set(c.ordinal(), new Family(r, b));
                 } catch (Throwable t) {
                     Telemetric.LOGGER.warn("UI font {} unavailable, using Minecraft's font", c.displayName(), t);
@@ -184,6 +196,17 @@ public final class UiFont {
      */
     public static void draw(GuiGraphicsExtractor g, FontChoice font, String s, float x, float y, int argb, int style,
                             Effect effect, int effectColor) {
+        draw(g, font, s, x, y, argb, null, style, effect, effectColor);
+    }
+
+    /** {@code s} with every glyph coloured by {@code color} at its x (same units as {@code x}), smooth through the letters. */
+    public static void drawGradient(GuiGraphicsExtractor g, FontChoice font, String s, float x, float y,
+                                    GlyphBatch.XColor color, int style) {
+        draw(g, font, s, x, y, 0xFFFFFFFF, color, style, Effect.NONE, 0);
+    }
+
+    private static void draw(GuiGraphicsExtractor g, FontChoice font, String s, float x, float y, int argb,
+                             GlyphBatch.XColor ramp, int style, Effect effect, int effectColor) {
         if (s == null || s.isEmpty()) return;
         FontFace f = face(font, style);
         if (f == null) return;
@@ -200,7 +223,8 @@ public final class UiFont {
         pose.translate(x, y + BASELINE);
         // put the baseline origin on a whole screen pixel, then work in screen pixels
         float devX = pose.m20() * gs, devY = pose.m21() * gs;
-        pose.translate((Math.round(devX) - devX) / unitPx, (Math.round(devY) - devY) / unitPx);
+        float snapX = (Math.round(devX) - devX) / unitPx;
+        pose.translate(snapX, (Math.round(devY) - devY) / unitPx);
         pose.scale(k / unitPx);
         float pxPerEm = sizePx / k;
         if (effect == Effect.SHADOW) {
@@ -212,13 +236,38 @@ public final class UiFont {
                 for (int dy = -1; dy <= 1; dy++)
                     if (dx != 0 || dy != 0) pass(g, f, s, dx * o, dy * o, pxPerEm, sizeQ, effectColor, style);
         }
-        if ((argb >>> 24) != 0) pass(g, f, s, 0, 0, pxPerEm, sizeQ, argb, style);
+        if (ramp != null) {
+            float x0 = x + snapX, unit = k / unitPx;
+            pass(g, f, s, 0, 0, pxPerEm, sizeQ, argb, px -> ramp.at(x0 + px * unit), Math.max(1, Math.round(gs / k)), style);
+        } else if ((argb >>> 24) != 0) pass(g, f, s, 0, 0, pxPerEm, sizeQ, argb, style);
+        flush(g);
         pose.popMatrix();
     }
 
-    /** One copy of the string, offset by (ox, oy) screen pixels, in a pose of screen pixels with the baseline at 0. */
+    /** Glyphs of the string being drawn, all on atlas page {@link #batchPage}. */
+    private static final GlyphBatch BATCH = new GlyphBatch();
+    private static int batchPage;
+
+    /** Adds the collected glyphs to the GUI as one element. Call before anything that has to be drawn on top of them. */
+    private static void flush(GuiGraphicsExtractor g) {
+        if (BATCH.isEmpty()) return;
+        DynamicTexture page = ATLAS.texture(batchPage);
+        BATCH.flush(g, RenderPipelines.GUI_TEXTURED,
+                TextureSetup.singleTexture(page.getTextureView(), page.getSampler()), false);
+    }
+
     private static void pass(GuiGraphicsExtractor g, FontFace f, String s, int ox, int oy, float pxPerEm, int sizeQ,
                              int color, int style) {
+        pass(g, f, s, ox, oy, pxPerEm, sizeQ, color, null, 0, style);
+    }
+
+    /**
+     * One copy of the string, offset by (ox, oy) screen pixels, in a pose of screen pixels with the baseline at 0.
+     * With {@code ramp} (colour by x in screen pixels) each glyph is cut into strips of {@code strip} pixels whose
+     * colours blend into each other.
+     */
+    private static void pass(GuiGraphicsExtractor g, FontFace f, String s, int ox, int oy, float pxPerEm, int sizeQ,
+                             int color, GlyphBatch.XColor ramp, int strip, int style) {
         boolean italic = (style & ITALIC) != 0;
         float pxPerUnit = pxPerEm / EM;
         float pen = 0;
@@ -233,7 +282,7 @@ public final class UiFont {
                 continue;
             }
             if (!f.canDisplay(cp)) {
-                pen += fallback(g, cp, ox + pen, oy, pxPerUnit, color);
+                pen += fallback(g, cp, ox + pen, oy, pxPerUnit, color, ramp);
                 continue;
             }
             int ix = (int) Math.floor(pen);
@@ -245,35 +294,57 @@ public final class UiFont {
             }
             GlyphAtlas.Glyph gl = ATLAS.get(f, cp, sizeQ, phase, italic);
             if (gl.page() >= 0) {
-                g.blit(RenderPipelines.GUI_TEXTURED, ATLAS.texture(gl.page()), ox + ix + gl.offX(), oy + gl.offY(),
-                        gl.u(), gl.v(), gl.width(), gl.height(), gl.width(), gl.height(),
-                        GlyphAtlas.PAGE, GlyphAtlas.PAGE, color);
+                if (gl.page() != batchPage) {
+                    flush(g);
+                    batchPage = gl.page();
+                }
+                int gx = ox + ix + gl.offX(), gy = oy + gl.offY(), step = ramp == null ? gl.width() : strip;
+                for (int from = 0; from < gl.width(); from += step) {
+                    int to = Math.min(gl.width(), from + step);
+                    BATCH.quad(gx + from, gy, gx + to, gy + gl.height(), (gl.u() + from) * TEXEL, gl.v() * TEXEL,
+                            (gl.u() + to) * TEXEL, (gl.v() + gl.height()) * TEXEL,
+                            ramp == null ? color : ramp.at(gx + from), ramp == null ? color : ramp.at(gx + to));
+                }
             }
             pen += f.advance(cp) * pxPerEm;
         }
         if ((style & (UNDERLINE | STRIKE)) != 0) {
+            flush(g);
             int end = ox + Math.round(pen);
             int t = Math.max(1, Math.round(pxPerEm * 0.07f));
             if ((style & UNDERLINE) != 0) {
                 int uy = oy + Math.round(pxPerEm * 0.12f);
-                g.fill(ox, uy, end, uy + t, color);
+                line(g, ox, uy, end, uy + t, color, ramp, strip);
             }
             if ((style & STRIKE) != 0) {
                 int sy = oy - Math.round(pxPerEm * 0.3f);
-                g.fill(ox, sy, end, sy + t, color);
+                line(g, ox, sy, end, sy + t, color, ramp, strip);
             }
         }
     }
 
+    /** An underline / strikethrough bar. */
+    private static void line(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int color, GlyphBatch.XColor ramp, int strip) {
+        if (ramp == null) {
+            g.fill(x0, y0, x1, y1, color);
+            return;
+        }
+        for (int x = x0; x < x1; x += strip) g.fill(x, y0, Math.min(x1, x + strip), y1, ramp.at(x + strip / 2f));
+    }
+
     /** A character the font lacks, drawn with vanilla's font at pen x (screen px). Returns its advance in screen px. */
-    private static float fallback(GuiGraphicsExtractor g, int cp, float penPx, int oy, float pxPerUnit, int color) {
+    private static float fallback(GuiGraphicsExtractor g, int cp, float penPx, int oy, float pxPerUnit, int color,
+                                  GlyphBatch.XColor ramp) {
+        flush(g); // vanilla text is its own element: keep the drawing order
         String str = Character.toString(cp);
         Font font = vanilla();
         Matrix3x2fStack pose = g.pose();
         pose.pushMatrix();
         pose.translate(penPx, oy);
         pose.scale(pxPerUnit); // back to GUI units for vanilla's text
-        g.text(font, str, 0, -Math.round(BASELINE), color, false);
+        if (ramp == null) g.text(font, str, 0, -Math.round(BASELINE), color, false);
+        else GlyphBatch.vanillaGradient(g, font, FormattedCharSequence.forward(str, Style.EMPTY), 0, -Math.round(BASELINE),
+                lx -> ramp.at(penPx + lx * pxPerUnit));
         pose.popMatrix();
         return font.width(str) * pxPerUnit;
     }

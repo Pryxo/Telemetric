@@ -10,6 +10,7 @@ import dev.telemetric.mixin.GuiGraphicsExtractorAccessor;
 import dev.telemetric.setting.impl.ColorRamp;
 import dev.telemetric.setting.impl.ColorSetting;
 import dev.telemetric.ui.render.font.FontChoice;
+import dev.telemetric.ui.render.font.GlyphBatch;
 import dev.telemetric.ui.render.font.UiFont;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -657,25 +658,13 @@ public final class Render2D {
         UiFont.draw(g, currentFont(), s, x, y, col, textStyleBits(), fx, fx == UiFont.Effect.OUTLINE ? col & 0xFF000000 : shadowOf(col));
     }
 
-    /** Gradient text in the mod's font: effect once for the whole string, then each glyph in thin clipped slices. */
+    /** Gradient text in the mod's font: effect once for the whole string, then the glyphs coloured by their x. */
     private void uiGradient(String s, float x, int y, ColorRamp ramp, TextLook look, int spanX, int spanW, int base) {
         boolean shadowed = look == null ? textShadow : look == TextLook.SHADOW;
         int bits = textStyleBits();
         if (look == TextLook.OUTLINE) UiFont.draw(g, currentFont(), s, x, y, 0, bits, UiFont.Effect.OUTLINE, base & 0xFF000000);
         else if (shadowed) UiFont.draw(g, currentFont(), s, x, y, 0, bits, UiFont.Effect.SHADOW, shadowOf(base));
-        float[] at = UiFont.offsets(currentFont(), s, bits);
-        float span = Math.max(1, spanW);
-        int top = y - 1, h = fontHeight() + 2;
-        for (int i = 0, n = 0; i < s.length(); n++) {
-            int cp = s.codePointAt(i);
-            i += Character.charCount(cp);
-            if (cp == ' ') continue;
-            String glyph = Character.toString(cp);
-            float gx = x + at[n], gw = at[n + 1] - at[n];
-            // a little past the advance on both sides: italic / bold glyphs overhang it
-            sliced(gx - 1, gx + gw + 2, top, top + h, ramp, spanX, span,
-                    col -> UiFont.draw(g, currentFont(), glyph, gx, y, c(col), bits, UiFont.Effect.NONE, 0));
-        }
+        UiFont.drawGradient(g, currentFont(), s, x, y, xColor(ramp, spanX, spanW), bits);
     }
 
     private void outline(String s, int x, int y, int col) {
@@ -722,12 +711,11 @@ public final class Render2D {
     }
 
     /**
-     * Draws {@code s} glyph by glyph, each glyph several times through thin vertical clips with the ramp's colour at
-     * that column, so the colour changes smoothly across (and inside) the letters. Returns the end x.
+     * Draws {@code s} glyph by glyph with the ramp's colour at each x, so the colour changes smoothly across (and
+     * inside) the letters. Returns the end x.
      */
     private int gradientGlyphs(String s, Style style, int x, int y, ColorRamp ramp, int spanX, int spanW) {
-        float span = Math.max(1, spanW);
-        int top = y - 1, h = font.lineHeight + 2;
+        GlyphBatch.XColor color = xColor(ramp, spanX, spanW);
         int cx = x;
         for (int i = 0; i < s.length(); ) {
             int cp = s.codePointAt(i);
@@ -735,40 +723,17 @@ public final class Render2D {
             Component glyph = Component.literal(new String(Character.toChars(cp))).withStyle(style);
             int gw = font.width(glyph);
             if (cp != ' ' && gw > 0) {
-                // a little past the advance on both sides: italic / bold glyphs overhang it
-                int gx = cx;
-                sliced(cx - 1, cx + gw + 2, top, top + h, ramp, spanX, span,
-                        col -> g.text(font, glyph, gx, y, c(col), false));
+                GlyphBatch.vanillaGradient(g, font, glyph.getVisualOrderText(), cx, y, color);
             }
             cx += gw;
         }
         return cx;
     }
 
-    /**
-     * Calls {@code draw} once per screen column (whole GUI pixels after the current transform, so scaled previews get
-     * no gaps or doubled columns) of the local box, clipped to that column, with the ramp colour at its centre.
-     * Assumes a transform without rotation (translate / scale only).
-     */
-    private void sliced(float lx0, float lx1, float ly0, float ly1, ColorRamp ramp, float spanX, float span,
-                        java.util.function.IntConsumer draw) {
-        org.joml.Matrix3x2f m = new org.joml.Matrix3x2f(g.pose());
-        org.joml.Vector2f a = m.transformPosition(lx0, ly0, new org.joml.Vector2f());
-        org.joml.Vector2f b = m.transformPosition(lx1, ly1, new org.joml.Vector2f());
-        int sx0 = (int) Math.floor(Math.min(a.x, b.x)), sx1 = (int) Math.ceil(Math.max(a.x, b.x));
-        int sy0 = (int) Math.floor(Math.min(a.y, b.y)), sy1 = (int) Math.ceil(Math.max(a.y, b.y));
-        if (m.m00 == 0) return;
-        for (int sx = sx0; sx < sx1; sx++) {
-            float local = (sx + 0.5f - m.m20) / m.m00;
-            int col = ramp.at(Math.clamp((local - spanX) / span, 0f, 1f));
-            // the scissor box is given in screen units: set it with no transform, then draw with the real one
-            g.pose().pushMatrix();
-            g.pose().identity();
-            g.enableScissor(sx, sy0, sx + 1, sy1);
-            g.pose().popMatrix();
-            draw.accept(col);
-            g.disableScissor();
-        }
+    /** The faded colour of {@code ramp} at an x, where the ramp runs from {@code spanX} over {@code spanW} units. */
+    private GlyphBatch.XColor xColor(ColorRamp ramp, float spanX, float spanW) {
+        float span = Math.max(1, spanW);
+        return x -> c(ramp.at(Math.clamp((x - spanX) / span, 0f, 1f)));
     }
 
     /** Vanilla's drop-shadow colour (RGB at 25 %). */
@@ -982,11 +947,10 @@ public final class Render2D {
             g.text(font, text, x, y, c(argb), label.shadow());
             return;
         }
-        // a gradient label (Settings window preview): the same thin clipped slices as gradient HUD text
+        // a gradient label (Settings window preview): coloured by x like gradient HUD text
         int w = Math.max(1, font.width(text));
         if (label.shadow()) g.text(font, text, x + 1, y + 1, shadowOf(c(ramp.at(0.5f))), false);
-        sliced(x - 1, x + w + 2, y - 1, y + font.lineHeight + 1, ramp, x, w,
-                col -> g.text(font, text, x, y, c(col), false));
+        GlyphBatch.vanillaGradient(g, font, text.getVisualOrderText(), x, y, xColor(ramp, x, w));
     }
 
     public int worldLabelWidth(dev.telemetric.game.WorldLabelAdapter.Label label) {

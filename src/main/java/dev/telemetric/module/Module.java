@@ -9,6 +9,9 @@ import dev.telemetric.config.Acknowledgements;
 import dev.telemetric.ui.confirm.Confirm;
 import dev.telemetric.ui.confirm.ConfirmRequest;
 import dev.telemetric.setting.SettingBundle;
+import dev.telemetric.setting.impl.BooleanSetting;
+import dev.telemetric.setting.impl.GroupSetting;
+import dev.telemetric.setting.impl.GroupToggleSetting;
 import dev.telemetric.setting.impl.KeybindSetting;
 import dev.telemetric.ui.clickgui.window.SettingsPreview;
 
@@ -48,6 +51,87 @@ public abstract class Module implements JsonSerializable {
         this.bind = toggleable ? new KeybindSetting("Bind", "Key that toggles " + name, KeybindSetting.NONE) : null;
     }
 
+
+    /** The module this one is a member of ({@link #addMember}), or null. */
+    private Module host;
+    /** This member's switch in the host's settings (null: not a member, or not toggleable). */
+    private BooleanSetting memberSwitch;
+    /** False for a member without its own Toggle Key; its bind is then neither shown nor loaded. */
+    private boolean ownKey = true;
+    private Boolean defaultEnabled;
+    private final List<Module> members = new ArrayList<>();
+    /** The switch / group of each member, same order as {@link #members}. */
+    private final List<Setting<?>> memberHeads = new ArrayList<>();
+
+    /**
+     * Shows {@code member} inside this module instead of as its own row: a switch with the member's settings below it.
+     * The member stays a registered module with its own config entry (registered right after this one by
+     * {@code ModuleManager}), and only runs while this module is on too. Call it in the constructor, once the member's
+     * settings exist.
+     *
+     * @param key    whether the member keeps its own bind (shown as Toggle Key)
+     * @param inline true: the switch sits in the General section, false: the member gets its own section
+     */
+    protected final <M extends Module> M addMember(M member, boolean key, boolean inline) {
+        Module m = member;
+        if (m.host != null) throw new IllegalStateException(m.name + " is already part of " + m.host.name);
+        m.host = this;
+        m.ownKey = key && m.toggleable;
+        List<Setting<?>> shown = m.getGuiSettings();
+        if (!m.ownKey) shown.remove(m.bind);
+        else m.bind.withLabel("Toggle Key");
+        Setting<?> head;
+        if (!m.toggleable) {
+            GroupSetting group = new GroupSetting(m.name, m.description);
+            for (Setting<?> s : shown) if (s.getGroup() == null) group.child(s);
+            head = group;
+        } else {
+            BooleanSetting toggle;
+            if (shown.isEmpty()) {
+                toggle = new BooleanSetting(m.name, m.description, m.isEnabledByDefault());
+            } else {
+                GroupToggleSetting group = new GroupToggleSetting(m.name, m.description, m.isEnabledByDefault());
+                for (Setting<?> s : shown) if (s.getGroup() == null) group.child(s);
+                toggle = group;
+            }
+            toggle.notPersistent(); // the member's own entry stores it
+            toggle.set(m.enabled);
+            toggle.onChange(m::setEnabled);
+            m.memberSwitch = toggle;
+            head = toggle;
+        }
+        if (inline) head.inline();
+        for (Setting<?> s : shown) s.setKeyPrefix(m.name + "/");
+        add(head);
+        members.add(m);
+        memberHeads.add(head);
+        return member;
+    }
+
+    /** The modules shown inside this one (see {@link #addMember}). */
+    public List<Module> getMembers() {
+        return Collections.unmodifiableList(members);
+    }
+
+    /** The module this one is shown in, or null for a normal module. */
+    public Module getHost() {
+        return host;
+    }
+
+    /** False for a member that has no Toggle Key of its own. */
+    public boolean hasOwnKey() {
+        return ownKey;
+    }
+
+    /** Whether {@code setting} is the switch of a member (always listed in the right-click menu). */
+    public boolean isMemberSwitch(Setting<?> setting) {
+        return setting instanceof BooleanSetting && memberHeads.contains(setting);
+    }
+
+    /** Overrides {@link #isEnabledByDefault()} for a member. */
+    final void setDefaultEnabled(boolean value) {
+        defaultEnabled = value;
+    }
 
     protected <S extends Setting<?>> S add(S setting) {
         for (Setting<?> existing : settings) {
@@ -113,6 +197,12 @@ public abstract class Module implements JsonSerializable {
                 list.add(setting);
             }
         }
+        for (int i = 0; i < members.size(); i++) {
+            Module m = members.get(i);
+            List<Setting<?>> inner = m.getGuiSettings();
+            if (!m.ownKey) inner.remove(m.bind);
+            list.addAll(list.indexOf(memberHeads.get(i)) + 1, inner);
+        }
         if (bind != null) list.add(bind);
         return list;
     }
@@ -165,16 +255,32 @@ public abstract class Module implements JsonSerializable {
     }
 
 
+    /** Whether the module is running: switched on, and for a member its host is on too. */
     public boolean isEnabled() {
+        return enabled && hostAllows();
+    }
+
+    /** The module's own switch, ignoring its host. */
+    public boolean isSwitchedOn() {
         return enabled;
+    }
+
+    private boolean hostAllows() {
+        return host == null || !host.toggleable || host.isEnabled();
     }
 
     public void setEnabled(boolean enabled) {
         if (!toggleable || this.enabled == enabled) return;
         this.enabled = enabled;
-        if (enabled) onEnable();
+        if (memberSwitch != null) memberSwitch.set(enabled);
+        if (hostAllows()) runningChanged();
+    }
+
+    private void runningChanged() {
+        if (isEnabled()) onEnable();
         else onDisable();
         for (Runnable sync : syncs) sync.run();
+        for (Module m : members) if (m.enabled) m.runningChanged();
     }
 
     private final List<Runnable> syncs = new ArrayList<>();
@@ -194,10 +300,24 @@ public abstract class Module implements JsonSerializable {
     }
 
     /**
+     * Whether a member's Toggle Key may turn this module on. False = the key does nothing while this module is off.
+     */
+    protected boolean memberKeyTurnsOn() {
+        return true;
+    }
+
+    /**
      * Toggle asked for by the user (ClickGUI click, keybind). Turning on a module with an {@link #enableWarning()}
      * opens a confirmation dialog first and only enables it on "Enable". Config/profile loads use {@link #setEnabled}.
      */
     public void toggleByUser() {
+        if (!hostAllows()) {
+            if (!host.memberKeyTurnsOn()) return;
+            // only this member was asked for, so the others stay off
+            for (Module m : host.members) m.setEnabled(m == this);
+            host.setEnabled(true);
+            return;
+        }
         String warning = enabled ? null : getWarning();
         if (warning == null || Acknowledgements.has(warningKey())) {
             toggle();
@@ -225,7 +345,8 @@ public abstract class Module implements JsonSerializable {
         for (Setting<?> setting : settings) if (setting.isPersistent()) setting.reset();
         if (bind != null) bind.reset();
         resetOrder();
-        setEnabled(isEnabledByDefault());
+        setEnabled(defaultEnabled != null ? defaultEnabled : isEnabledByDefault());
+        for (Module m : members) m.resetToDefaults();
     }
 
     /** The enabled state after {@link #resetToDefaults()} (also used for modules missing from a profile). */
@@ -257,13 +378,17 @@ public abstract class Module implements JsonSerializable {
     public Runnable clickAction() { return null; }
 
     /** Override this to hide a module from the ClickGUI. It still loads and saves. */
-    public boolean isVisibleInGui() { return true; }
+    public boolean isVisibleInGui() { return host == null; }
 
     /**
      * A live preview for the right column of this module's Settings window (e.g. a 3D player model), or null for
      * none. Called each time the window opens this module.
      */
     public SettingsPreview createPreview() {
+        for (Module m : members) {
+            SettingsPreview preview = m.createPreview();
+            if (preview != null) return preview;
+        }
         return null;
     }
 
@@ -271,7 +396,9 @@ public abstract class Module implements JsonSerializable {
      * The Settings window of this module closed (close button, Esc, another module opened, or the ClickGUI closed with
      * it open). Once per opening.
      */
-    public void onSettingsClosed() {}
+    public void onSettingsClosed() {
+        for (Module m : members) m.onSettingsClosed();
+    }
 
     private String requestedSection;
 
@@ -329,7 +456,7 @@ public abstract class Module implements JsonSerializable {
         }
         readOrder(json.get("order"));
         if (toggleable) {
-            if (json.has("bind")) bind.fromJson(json.get("bind"));
+            if (ownKey && json.has("bind")) bind.fromJson(json.get("bind"));
             JsonElement en = json.get("enabled");
             if (en != null && en.isJsonPrimitive() && en.getAsJsonPrimitive().isBoolean()) setEnabled(en.getAsBoolean());
         }

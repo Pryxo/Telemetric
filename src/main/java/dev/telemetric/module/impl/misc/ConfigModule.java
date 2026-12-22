@@ -61,6 +61,7 @@ public final class ConfigModule extends Module {
 
     public ConfigModule() {
         super("Config", "Save, load and manage profiles", Category.MISC, false);
+        addMember(new ShareSettingsModule(), false, false);
     }
 
     @Override

@@ -108,7 +108,7 @@ public class ModuleComponent extends UIComponent {
         List<String> pinNames = layout.pinsOf(module.getName());
         List<Setting<?>> gui = module.getGuiSettings();
         Set<Setting<?>> pinned = new HashSet<>();
-        for (Setting<?> s : gui) if (pinNames.contains(s.getName())) pinned.add(s);
+        for (Setting<?> s : gui) if (pinNames.contains(s.getUiKey()) || module.isMemberSwitch(s)) pinned.add(s);
         // followers of a pinned movable setting come along
         for (Setting<?> s : new ArrayList<>(pinned)) pinned.addAll(module.followersOf(s));
 
@@ -127,7 +127,17 @@ public class ModuleComponent extends UIComponent {
             if (root != null) {
                 Setting<?> r = root;
                 rows.add(s);
-                rules.put(s, () -> r.isGroupExpanded() && r.isVisibleIgnoringGroups() && s.isVisibleInSection(r));
+                BooleanSupplier inRoot = () -> r.isGroupExpanded() && r.isVisibleIgnoringGroups() && s.isVisibleInSection(r);
+                // below a member switch, pinned settings show even while the switch is folded
+                Setting<?> pin = !module.isMemberSwitch(r) ? null : pinned.contains(s) ? s : null;
+                if (pin == null && module.isMemberSwitch(r)) {
+                    for (Setting<?> g = s.getGroup(); g != r; g = g.getGroup()) if (pinned.contains(g)) pin = g;
+                }
+                Setting<?> own = pin;
+                if (own == null) rules.put(s, inRoot);
+                else if (own == s) rules.put(s, s::isVisibleIgnoringGroups);
+                else rules.put(s, () -> inRoot.getAsBoolean()
+                            || own.isGroupExpanded() && own.isVisibleIgnoringGroups() && s.isVisibleInSection(own));
                 depth.put(s, s.groupDepth() - r.groupDepth());
             } else if (pinned.contains(s)) {
                 rows.add(s);

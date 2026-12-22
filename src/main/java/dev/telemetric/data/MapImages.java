@@ -85,7 +85,7 @@ public final class MapImages {
     private static Path download(MapTable.Tile t, Path target) throws IOException {
         HttpResponse<byte[]> r;
         try {
-            r = DataRepo.HTTP.send(DataRepo.get(t.file(), Duration.ofSeconds(60)), HttpResponse.BodyHandlers.ofByteArray());
+            r = dev.telemetric.api.Http.client().send(DataRepo.get(t.file(), Duration.ofSeconds(60)), HttpResponse.BodyHandlers.ofByteArray());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted");

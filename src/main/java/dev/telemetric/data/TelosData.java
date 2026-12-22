@@ -293,14 +293,38 @@ public final class TelosData {
     /**
      * {@code modEmojis.json}: client-side mod emojis (Melinoe), same format as {@link #EMOJIS} plus a category
      * {@code icon}. Their codes stay text on the server; {@code ChatHudAdapter#modEmojis} draws them in chat.
+     * Read them through {@link #modEmojis()}, which adds the bags.
      */
     public static final SharedFile<EmojiTable> MOD_EMOJIS = SharedData.file(DIR + "modEmojis.json", EmojiTable::parse, EmojiTable.EMPTY);
+
+    private record ModEmojis(EmojiTable source, Bags bags, EmojiTable table) {}
+
+    private static volatile ModEmojis modEmojis = new ModEmojis(null, null, EmojiTable.EMPTY);
+
+    /**
+     * Every client-side emoji: {@link #MOD_EMOJIS} followed by a "Bags" category made from {@link #BAGS}
+     * ({@code :<key>_bag:}, drawn with the bag's glyph in the server pack). A bag without a small {@code glyph} is left
+     * out, because the large {@code icon} would overlap the chat lines around it. The same instance until a table changes.
+     */
+    public static EmojiTable modEmojis() {
+        EmojiTable source = MOD_EMOJIS.get();
+        Bags bags = BAGS.get();
+        ModEmojis c = modEmojis;
+        if (c.source != source || c.bags != bags) {
+            List<EmojiTable.Emoji> emojis = new ArrayList<>();
+            for (Bag b : bags.list()) if (!b.glyph().isEmpty()) emojis.add(new EmojiTable.Emoji(":" + b.key() + "_bag:", b.glyph()));
+            EmojiTable table = emojis.isEmpty() ? source
+                    : source.plus(new EmojiTable(List.of(new EmojiTable.Category("Bags", "", List.copyOf(emojis)))));
+            modEmojis = c = new ModEmojis(source, bags, table);
+        }
+        return c.table;
+    }
 
     private static volatile EmojiTable[] allEmojis = {null, null, EmojiTable.EMPTY};
 
     /** Telos emojis followed by the mod emojis (Emoji Picker). */
     public static EmojiTable allEmojis() {
-        EmojiTable server = EMOJIS.get(), mod = MOD_EMOJIS.get();
+        EmojiTable server = EMOJIS.get(), mod = modEmojis();
         EmojiTable[] c = allEmojis;
         if (c[0] != server || c[1] != mod) allEmojis = c = new EmojiTable[]{server, mod, server.plus(mod)};
         return c[2];

@@ -100,6 +100,9 @@ public final class ConfigManager {
             });
         }
         readJson(layoutFile).ifPresent(layout::fromJson);
+        for (Module m : modules.getModules()) {
+            if (m.getHost() != null) layout.movePins(m.getName(), m.getHost().getName(), m.getName() + "/");
+        }
         // before the profile is (re)written: which modules did the saved profiles know?
         List<String> all = new ArrayList<>();
         for (Module module : modules.getModules()) all.add(module.getName());
@@ -416,7 +419,10 @@ public final class ConfigManager {
         int version = json.has("version") && json.get("version").isJsonPrimitive()
                 && json.getAsJsonPrimitive("version").isNumber() ? json.get("version").getAsInt() : 1;
         renameModule(json, "Nametags", "Status Title");
-        if (json.has("modules") && json.get("modules").isJsonObject()) mergeNametag(json.getAsJsonObject("modules"));
+        if (json.has("modules") && json.get("modules").isJsonObject()) {
+            mergeNametag(json.getAsJsonObject("modules"));
+            ModuleMerges.upgrade(json.getAsJsonObject("modules"), modules.getModules(), false);
+        }
         json.addProperty("version", Math.max(version, FORMAT_VERSION));
         return json;
     }
@@ -481,7 +487,7 @@ public final class ConfigManager {
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() ? e.getAsBoolean() : fallback;
     }
 
-    private static boolean isNoBind(JsonElement e) {
+    static boolean isNoBind(JsonElement e) {
         return e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() && e.getAsInt() == KeybindSetting.NONE;
     }
 

@@ -202,8 +202,9 @@ public final class WorldRenderAdapter {
         GpuTextureView prevDepth = RenderSystem.outputDepthTextureOverride;
         if (depth != null) RenderSystem.outputDepthTextureOverride = depth;
         try {
-            renderShapes(ctx);
-            WorldLabelAdapter.render(ctx);
+            boolean drew = renderShapes(ctx);
+            drew |= WorldLabelAdapter.render(ctx);
+            if (drew) lastDrawNs = System.nanoTime();
         } finally {
             if (depth != null) RenderSystem.outputDepthTextureOverride = prevDepth;
         }
@@ -212,6 +213,9 @@ public final class WorldRenderAdapter {
     private static GpuTexture opaqueDepth;
     private static GpuTextureView opaqueDepthView;
     private static boolean depthReady, depthFailed;
+    /** When an overlay was last drawn. Without one for a while there is nothing to copy the depth for. */
+    private static long lastDrawNs = System.nanoTime() - 3_600_000_000_000L;
+    private static final long DEPTH_COPY_NS = 1_000_000_000L, DEPTH_FREE_NS = 10_000_000_000L;
 
     /**
      * Copies the main depth buffer right before translucent terrain, which gives the depth of opaque blocks and
@@ -219,10 +223,23 @@ public final class WorldRenderAdapter {
      * {@link RenderSystem#outputDepthTextureOverride}, the same mechanism vanilla's late debug pass uses), so water,
      * glass, ice and translucent particles neither hide nor tint them. If the copy fails, they test against the live
      * depth buffer instead.
+     * <p>
+     * It's a full-screen copy, so it only runs while overlays are being drawn (up to a second after the last one). The
+     * very first frame of an overlay therefore tests against the live buffer. The copy is freed when unused.
      */
     private static void snapshotDepth() {
         depthReady = false;
         if (depthFailed) return;
+        long idle = System.nanoTime() - lastDrawNs;
+        if (idle > DEPTH_COPY_NS) {
+            if (idle > DEPTH_FREE_NS && opaqueDepth != null) {
+                opaqueDepthView.close();
+                opaqueDepth.close();
+                opaqueDepthView = null;
+                opaqueDepth = null;
+            }
+            return;
+        }
         try {
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
             GpuTexture src = main.getDepthTexture();
@@ -291,17 +308,18 @@ public final class WorldRenderAdapter {
                 (1 - v.y / v.w) * 0.5 * window.getGuiScaledHeight()};
     }
 
-    private static void renderShapes(LevelRenderContext ctx) {
-        if (DRAWERS.isEmpty() && UNDER_DRAWERS.isEmpty()) return;
+    /** Returns whether any shape was drawn. */
+    private static boolean renderShapes(LevelRenderContext ctx) {
+        if (DRAWERS.isEmpty() && UNDER_DRAWERS.isEmpty()) return false;
         CameraRenderState camState = ctx.levelState().cameraRenderState;
         Vec3 cam = camState.pos;
-        if (cam == null) return;
+        if (cam == null) return false;
         MAIN.clear();
         UNDER.clear();
         Sink sink = new Sink(cam, camState.yRot, camState.xRot);
         collect(sink, UNDER_DRAWERS, UNDER);
         collect(sink, DRAWERS, MAIN);
-        if (MAIN.isEmpty() && UNDER.isEmpty()) return;
+        if (MAIN.isEmpty() && UNDER.isEmpty()) return false;
 
         MultiBufferSource.BufferSource buffers = ctx.bufferSource();
         PoseStack.Pose pose = ctx.poseStack().last();
@@ -310,6 +328,7 @@ public final class WorldRenderAdapter {
             emitBatch(buffers, pose, UNDER, lines != null ? lines : RenderTypes.linesTranslucent());
         }
         if (!MAIN.isEmpty()) emitBatch(buffers, pose, MAIN, RenderTypes.linesTranslucent());
+        return true;
     }
 
     private static void collect(Sink sink, List<Drawer> drawers, Batch batch) {

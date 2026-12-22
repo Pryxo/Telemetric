@@ -15,7 +15,7 @@ public final class ChatText {
     public static final int BOLD = 1, UNDERLINED = 2;
     /**
      * Style flag: draw the span in the shiny colours, one step per character along the line ({@code rgb} is ignored).
-     * It animates while Misc → Chat Colors is on and is a still gradient otherwise.
+     * It animates while UI Tweaks → Chat Colors is on and is a still gradient otherwise.
      */
     public static final int SHINY = 4;
 

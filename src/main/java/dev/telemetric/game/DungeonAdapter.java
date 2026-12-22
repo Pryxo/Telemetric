@@ -590,14 +590,22 @@ public final class DungeonAdapter {
      * from the pack's font file ({@link DamageNumberAdapter#textFontLetter}), and plain Latin letters are read too.
      */
     public static List<NamePlate> namePlates(String name) {
+        return name == null || name.isEmpty() ? List.of()
+                : namePlates(java.util.Set.of(name)).getOrDefault(name, List.of());
+    }
+
+    /** {@link #namePlates(String)} for several mobs in one pass over the entities: name → its plates (none = no entry). */
+    public static java.util.Map<String, List<NamePlate>> namePlates(java.util.Set<String> names) {
         ClientLevel level = level();
-        List<NamePlate> out = new ArrayList<>();
-        if (level == null || name == null || name.isEmpty()) return out;
+        java.util.Map<String, List<NamePlate>> out = new java.util.HashMap<>();
+        if (level == null || names.isEmpty()) return out;
         for (Entity e : level.entitiesForRendering()) {
             if (e.isRemoved() || !(e instanceof net.minecraft.world.entity.Display.TextDisplay td)) continue;
             net.minecraft.network.chat.Component text = ((dev.telemetric.mixin.TextDisplayAccessor) td).telemetric$getText();
-            if (text != null && name.equals(plateLetters(text.getString()))) {
-                out.add(new NamePlate(e.getId(), new Point(e.getX(), e.getY(), e.getZ())));
+            if (text == null) continue;
+            String name = plateLetters(text.getString());
+            if (!name.isEmpty() && names.contains(name)) {
+                out.computeIfAbsent(name, k -> new ArrayList<>()).add(new NamePlate(e.getId(), new Point(e.getX(), e.getY(), e.getZ())));
             }
         }
         return out;

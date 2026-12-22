@@ -2,7 +2,6 @@ package dev.telemetric.module.impl.visual;
 
 import dev.telemetric.data.MapMarkerTable;
 import dev.telemetric.data.TelosData;
-import dev.telemetric.game.MapTextureAdapter;
 import dev.telemetric.input.InputUtil;
 import dev.telemetric.module.Category;
 import dev.telemetric.module.Module;
@@ -12,7 +11,6 @@ import dev.telemetric.setting.impl.MultiChoiceSetting;
 import dev.telemetric.setting.impl.GroupSetting;
 import dev.telemetric.setting.impl.KeybindSetting;
 import dev.telemetric.setting.impl.NumberSetting;
-import dev.telemetric.ui.map.MapRenderer;
 import dev.telemetric.ui.map.MapScreen;
 
 /**
@@ -49,7 +47,6 @@ public final class MapModule extends Module {
     public final BooleanSetting clickTeleport = add(viewGroup.child(new BooleanSetting("Click to Teleport",
             "Left-click a boss someone is fighting: /tp to that player", true)));
 
-    private int ticks;
 
     public MapModule() {
         super("Telos Map", "Full-screen realm map: bosses, minibosses, players (M)", Category.WORLD);
@@ -89,13 +86,5 @@ public final class MapModule extends Module {
 
     private void open() {
         MapScreen.open(this);
-    }
-
-    @Override
-    public void onTick() {
-        if (++ticks % 200 == 0) {
-            MapTextureAdapter.releaseIdle();
-            MapRenderer.forgetIcons();
-        }
     }
 }

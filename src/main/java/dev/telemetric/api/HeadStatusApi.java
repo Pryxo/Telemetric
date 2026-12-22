@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -38,8 +37,6 @@ public final class HeadStatusApi {
     public static final long REALM_TTL_MS = 30_000L;
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
     /** One thread for auth and authorized calls, so two callers never race to make a new session. */
     private static final ExecutorService AUTH = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "Telemetric HeadStatus");
@@ -88,8 +85,7 @@ public final class HeadStatusApi {
     /** Requests the realm list now, or joins a request that's already running. A failure keeps the old list. */
     public static synchronized CompletableFuture<List<LiveRealm>> refreshRealms() {
         if (realmsLoad != null && !realmsLoad.isDone()) return realmsLoad;
-        HttpRequest req = request("/realms").GET().build();
-        realmsLoad = HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+        realmsLoad = Http.async(() -> request("/realms").GET().build(), HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
             if (res.statusCode() != 200) throw new IllegalStateException("realms returned " + res.statusCode());
             List<LiveRealm> list = parseRealms(res.body());
             realms = list;
@@ -167,7 +163,7 @@ public final class HeadStatusApi {
      */
     public static synchronized CompletableFuture<Map<String, String>> refreshStatuses() {
         if (statusLoad != null && !statusLoad.isDone()) return statusLoad;
-        statusLoad = HTTP.sendAsync(request("/status-list").GET().build(), HttpResponse.BodyHandlers.ofString())
+        statusLoad = Http.client().sendAsync(request("/status-list").GET().build(), HttpResponse.BodyHandlers.ofString())
                 .thenApply(res -> {
                     if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
                     Map<String, String> list = parseStatusList(res.body());
@@ -227,7 +223,7 @@ public final class HeadStatusApi {
     /** The current head status of {@code uuid}, empty if the player has none (404). No auth needed. */
     public static CompletableFuture<Optional<HeadStatus>> status(String uuid) {
         HttpRequest req = request("/status/" + uuid).GET().build();
-        return HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+        return Http.client().sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
             if (res.statusCode() == 404) return Optional.<HeadStatus>empty();
             if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
             return Optional.ofNullable(parseStatus(JsonParser.parseString(res.body()).getAsJsonObject()));
@@ -274,7 +270,7 @@ public final class HeadStatusApi {
             return CompletableFuture.completedFuture(boards.get(id));
         }
         String path = "/leaderboard/" + URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20");
-        CompletableFuture<List<LeaderboardEntry>> f = HTTP.sendAsync(request(path).GET().build(),
+        CompletableFuture<List<LeaderboardEntry>> f = Http.client().sendAsync(request(path).GET().build(),
                 HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
                     if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
                     List<LeaderboardEntry> rows = parseLeaderboard(res.body());
@@ -322,7 +318,7 @@ public final class HeadStatusApi {
         body.add("uuids", arr);
         HttpRequest req = request("/status-bulk").header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-        return HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+        return Http.client().sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
             if (res.statusCode() != 200) throw new IllegalStateException(errorText(res));
             Map<String, HeadStatus> out = new LinkedHashMap<>();
             JsonElement root = JsonParser.parseString(res.body());
@@ -411,7 +407,7 @@ public final class HeadStatusApi {
     private static Challenge joinChallenge() {
         try {
             HttpRequest req = request("/auth-challenge").GET().build();
-            HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> res = Http.client().send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() != 200) throw new IllegalStateException("challenge returned " + res.statusCode());
             String serverId = JsonParser.parseString(res.body()).getAsJsonObject().get("serverId").getAsString();
             if (!serverId.matches("[0-9a-f]{1,64}")) throw new IllegalStateException("bad serverId from challenge");
@@ -432,7 +428,7 @@ public final class HeadStatusApi {
         try {
             HttpRequest req = request("/session").header("X-Player-Name", c.name()).header("X-Server-Id", c.serverId())
                     .POST(HttpRequest.BodyPublishers.noBody()).build();
-            HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> res = Http.client().send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() != 200) throw new IllegalStateException("session returned " + res.statusCode());
             JsonObject o = JsonParser.parseString(res.body()).getAsJsonObject();
             long expiresIn = o.has("expiresIn") ? o.get("expiresIn").getAsLong() : 86_400L;
@@ -486,7 +482,7 @@ public final class HeadStatusApi {
     private static HttpResponse<String> sendWithToken(String path, UnaryOperator<HttpRequest.Builder> method, String bearer) {
         try {
             HttpRequest req = method.apply(request(path).header("Authorization", "Bearer " + bearer)).build();
-            return HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return Http.client().send(req, HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("request interrupted", e);

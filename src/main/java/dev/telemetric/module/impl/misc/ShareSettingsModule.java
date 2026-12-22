@@ -89,9 +89,10 @@ public final class ShareSettingsModule extends Module {
         JsonObject modules = new JsonObject();
         for (Module module : list) {
             if (module instanceof ShareSettingsModule) continue;
-            JsonObject json = module.toJson();
-            json.remove("bind"); // keybinds are personal
-            modules.add(module.getName(), json);
+            put(modules, module);
+            for (Module member : module.getMembers()) {
+                if (!(member instanceof ShareSettingsModule)) put(modules, member);
+            }
         }
         if (modules.isEmpty()) {
             Toasts.error("Tick at least one module first");
@@ -102,8 +103,19 @@ public final class ShareSettingsModule extends Module {
         root.add("modules", modules);
         String out = PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(deflate(root.toString()));
         InputUtil.setClipboard(out);
-        Toasts.success("Copied share code (" + modules.size() + (modules.size() == 1 ? " module)" : " modules)"));
+        Toasts.success("Copied share code (" + list.size() + (list.size() == 1 ? " module)" : " modules)"));
         return true;
+    }
+
+    private static void put(JsonObject modules, Module module) {
+        JsonObject json = module.toJson();
+        json.remove("bind"); // keybinds are personal
+        modules.add(module.getName(), json);
+    }
+
+    /** The module whose row shows {@code module}: its host for a member, else itself. */
+    private static Module rowOf(Module module) {
+        return module.getHost() != null ? module.getHost() : module;
     }
 
 
@@ -125,15 +137,16 @@ public final class ShareSettingsModule extends Module {
         try {
             modules = decode(text);
             dev.telemetric.config.ConfigManager.mergeNametag(modules); // codes from before the Nametag merge
+            dev.telemetric.config.ModuleMerges.upgrade(modules, Telemetric.get().modules().getModules(), true);
         } catch (IllegalArgumentException e) {
             Toasts.error("Invalid share code");
             return false;
         }
-        int applied = 0;
+        java.util.Set<Module> rows = new java.util.HashSet<>(); // a module and its members count once
         List<String> missing = new ArrayList<>();
         for (Map.Entry<String, JsonElement> entry : modules.entrySet()) {
-            if (only != null && !only.getName().equals(entry.getKey())) continue;
             Optional<Module> module = Telemetric.get().modules().find(entry.getKey());
+            if (only != null && (module.isEmpty() || rowOf(module.get()) != only)) continue;
             if (module.isEmpty() || module.get() instanceof ShareSettingsModule || !entry.getValue().isJsonObject()) {
                 missing.add(entry.getKey());
                 continue;
@@ -142,11 +155,12 @@ public final class ShareSettingsModule extends Module {
             json.remove("bind");
             try {
                 module.get().fromJson(json); // only the keys present in the code get written
-                applied++;
+                rows.add(rowOf(module.get()));
             } catch (RuntimeException e) {
                 missing.add(entry.getKey());
             }
         }
+        int applied = rows.size();
         if (applied == 0) {
             Toasts.error(only == null ? "Nothing to apply from this code" : "Code has no settings for " + only.getName());
             return false;

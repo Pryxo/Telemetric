@@ -61,7 +61,7 @@ public final class SharedVoxyMaps {
     /** The index, fetched once per game session. On failure it's null JSON and we try again next session. */
     private static synchronized CompletableFuture<JsonObject> index() {
         if (index == null) {
-            index = DataRepo.HTTP.sendAsync(get(INDEX), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+            index = dev.telemetric.api.Http.client().sendAsync(get(INDEX), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                     .thenApply(r -> r.statusCode() == 200 ? JsonParser.parseString(r.body()).getAsJsonObject() : null)
                     .exceptionally(e -> {
                         Telemetric.LOGGER.warn("Shared Voxy map index not loaded: {}", e.toString());
@@ -117,7 +117,7 @@ public final class SharedVoxyMaps {
     private static void download(String file, Path to, String sha) throws IOException {
         HttpResponse<InputStream> r;
         try {
-            r = DataRepo.HTTP.send(get(file), HttpResponse.BodyHandlers.ofInputStream());
+            r = dev.telemetric.api.Http.client().send(get(file), HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", e);

@@ -72,7 +72,7 @@ public final class HudOverlay {
     private static void renderElements(GuiGraphicsExtractor graphics, int sw, int sh, boolean clickGui) {
         R.begin(graphics, Telemetric.get().theme().textShadow());
         try {
-            for (HudModule element : HudRenderer.activeElements()) {
+            for (HudModule element : HudRenderer.liveElements()) {
                 if (clickGui && element instanceof WatermarkHud) continue;
                 try {
                     if (!element.hasData()) continue;

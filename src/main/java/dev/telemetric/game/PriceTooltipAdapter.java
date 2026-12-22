@@ -86,7 +86,7 @@ public final class PriceTooltipAdapter {
             Source src = source;
             if (src == null || lines.isEmpty() || !ServerGate.onTelos()) return;
             String type = itemType(stack);
-            if (type != null) append(lines, src.block(type, stack.getCount()));
+            if (type != null) appendCached(lines, src.block(type, stack.getCount()));
         });
     }
 
@@ -95,9 +95,46 @@ public final class PriceTooltipAdapter {
         if (stack == null || stack.isEmpty()) return null;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null || data.isEmpty()) return null;
-        CompoundTag bukkit = data.copyTag().getCompoundOrEmpty("PublicBukkitValues");
+        ItemType last = lastType;
+        if (last != null && last.data() == data) return last.type();
+        CompoundTag bukkit = data.copyTag().getCompoundOrEmpty("PublicBukkitValues"); // copies the item's whole data
         String type = bukkit.getStringOr("realm:item_type", "");
+        lastType = new ItemType(data, type.isEmpty() ? null : type);
         return type.isEmpty() ? null : type;
+    }
+
+    /** The type of the item asked for last (its data object never changes): a tooltip asks every frame. */
+    private record ItemType(CustomData data, String type) {}
+
+    private static volatile ItemType lastType;
+
+    /** The tooltip laid out last: the lines and block that went in, and the lines that came out. */
+    private record Laid(List<Component> in, Block block, List<Component> out, long at) {}
+
+    private static volatile Laid lastLaid;
+    /** The layout is redone at least this often (a resource pack can change the glyph widths). */
+    private static final long LAID_MS = 500;
+
+    /** {@link #append}, reusing the last layout while the same tooltip stays open (measuring it is slow). */
+    private static void appendCached(List<Component> lines, Block b) {
+        if (b == null || b.lines().isEmpty()) return;
+        long now = System.currentTimeMillis();
+        Laid l = lastLaid;
+        if (l == null || now - l.at() >= LAID_MS || !l.block().equals(b) || !l.in().equals(lines)) {
+            List<Component> in = copies(lines);
+            append(lines, b);
+            lastLaid = new Laid(in, b, copies(lines), now);
+            return;
+        }
+        lines.clear();
+        lines.addAll(copies(l.out()));
+    }
+
+    /** Copies, so another mod that edits a tooltip line never edits the kept ones. */
+    private static List<Component> copies(List<Component> lines) {
+        List<Component> out = new ArrayList<>(lines.size());
+        for (Component c : lines) out.add(c.copy());
+        return out;
     }
 
     /** Adds {@code b} under {@code lines} (the whole tooltip, name first). */
@@ -290,6 +327,7 @@ public final class PriceTooltipAdapter {
      * @param tooltipStyle tooltip sprite set ({@code telos:untiered/royal}), or null for the vanilla look
      * @param rarityRgb    colour for everything in the item's own rarity colour (name, dividers, bonus), -1 = keep
      * @param withLore     false: only the name above the prices
+     * @param prices       null: no prices (Item Prices is off)
      */
     public static GameItem preview(String tooltipStyle, int rarityRgb, boolean withLore, Block prices) {
         PreviewItem p = previewItem();
@@ -298,8 +336,10 @@ public final class PriceTooltipAdapter {
         List<Component> lines = new ArrayList<>();
         lines.add(recolor(p.name(), from, to));
         if (withLore) for (Component c : p.lore()) lines.add(recolor(c, from, to));
+        TooltipAdapter.editPreview(lines); // Trait Details
         append(lines, prices);
         ItemStack stack = new ItemStack(Items.PAPER);
+        TooltipAdapter.setPreviewStack(stack);
         Identifier model = Identifier.tryParse(p.model());
         if (model != null) stack.set(DataComponents.ITEM_MODEL, model);
         stack.set(DataComponents.CUSTOM_NAME, lines.getFirst());

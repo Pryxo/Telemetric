@@ -374,13 +374,14 @@ public final class ItemPricesModule extends Module {
             style = rarity == null ? null : rarity.key().equals("shiny") ? "telos:shiny" : "telos:untiered/" + rarity.key();
         }
         if (!ServerGate.onTelos()) style = null; // the sprites come from the Telos pack
-        Block prices = lines(entry, 1, sample);
-        if (prices == null) prices = new Block(List.of(List.of(new Run("(nothing to show with these settings)", rgb(mutedColor)))),
+        Block prices = isEnabled() ? lines(entry, 1, sample) : null;
+        if (prices == null && isEnabled()) prices = new Block(List.of(List.of(new Run("(nothing to show with these settings)", rgb(mutedColor)))),
                 Separator.AUTO, false, -1);
         return PriceTooltipAdapter.preview(style, rarityRgb, previewLore.get(), prices);
     }
 
     private String previewHint() {
+        if (!isEnabled()) return "Item Prices is off";
         if (MarketPrices.snapshot() == null && MarketPrices.isLoading()) return "Loading prices…";
         return previewEntry() != null ? "Real prices of this item" : "Sample prices";
     }

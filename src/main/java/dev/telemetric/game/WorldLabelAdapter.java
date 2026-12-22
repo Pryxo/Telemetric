@@ -156,12 +156,12 @@ public final class WorldLabelAdapter {
         SOURCES.add(source);
     }
 
-    /** Called by {@link WorldRenderAdapter} right after the world shapes, so labels sit on top of filled shapes. */
-    static void render(LevelRenderContext ctx) {
+    /** Called by {@link WorldRenderAdapter} right after the world shapes, so labels sit on top of filled shapes. Returns whether any was drawn. */
+    static boolean render(LevelRenderContext ctx) {
         Minecraft mc = Minecraft.getInstance();
-        if (SOURCES.isEmpty() || mc.level == null || mc.options.hideGui) return;
+        if (SOURCES.isEmpty() || mc.level == null || mc.options.hideGui) return false;
         CameraRenderState cam = ctx.levelState().cameraRenderState;
-        if (cam == null || cam.pos == null) return;
+        if (cam == null || cam.pos == null) return false;
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Quaternionf facing = new Quaternionf().rotationYXZ((float) Math.toRadians(180f - cam.yRot),
                 (float) Math.toRadians(-cam.xRot), 0f);
@@ -242,6 +242,7 @@ public final class WorldLabelAdapter {
             }
         }
         if (drew) buffers.endBatch();
+        return drew;
     }
 
     /**

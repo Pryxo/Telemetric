@@ -57,11 +57,13 @@ public final class Telemetric implements ClientModInitializer {
     private ThemeManager themeManager;
     private ModuleKeyHandler moduleKeyHandler;
     private boolean wasOnTelos;
+    private int housekeeping;
 
     @Override
     public void onInitializeClient() {
         instance = this;
 
+        dev.telemetric.api.Http.warmUp(); // the first HTTP client is slow to create: do it off-thread
         ModPaths.migrate(); // first, move the old flat config folder into settings/ saved/ custom/ data/
         dev.telemetric.ui.render.font.UiFont.preload(); // UI font loads off-thread, ready before the first GUI frame
         TelosData.init(); // shared tables: load from cache or the bundled copy now, one update check per start
@@ -131,6 +133,10 @@ public final class Telemetric implements ClientModInitializer {
             if (client.level != null) showUpdateNotice();
         }
         dev.telemetric.api.PartyClient.tickPresence(onTelos); // party members off Telos show as offline
+        if (++housekeeping % 200 == 0) { // for every map user (Telos Map, Minimap), also once they're off
+            dev.telemetric.game.MapTextureAdapter.releaseIdle();
+            dev.telemetric.ui.map.MapRenderer.forgetIcons();
+        }
         if (!onTelos) {
             Keybinds.consumeOpenGui(); // throw away presses made off Telos
             if (client.screen instanceof ClickGuiScreen || client.screen instanceof HudEditorScreen
