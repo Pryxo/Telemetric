@@ -240,7 +240,7 @@ public final class EntityVisualsAdapter {
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         double r2 = range * range;
         for (Entity e : level.entitiesForRendering()) {
-            if (e.distanceToSqr(self) > r2) continue; // cheapest test first (you are always in range of yourself)
+            if (outOfRange(e, self, r2)) continue; // cheapest test first (you are always in range of yourself)
             // Entities that aren't drawn (Hide Players, their riders, hidden name tags) get no hitbox either.
             if (PlayerVisibilityAdapter.skipRender(e)) continue;
             BoxKind kind;
@@ -262,6 +262,11 @@ public final class EntityVisualsAdapter {
         }
     }
 
+    /** Measured to the nearest point of the hitbox, not the feet: a tall or wide boss is in range while you're up at its head. */
+    private static boolean outOfRange(Entity e, LocalPlayer self, double rangeSqr) {
+        return e.getBoundingBox().distanceToSqr(self.position()) > rangeSqr;
+    }
+
     /** How far (in blocks) a Telos HP text stack can sit beside or above its mob's hitbox top. */
     private static final double HP_TAG_SIDE = 0.75, HP_TAG_ABOVE = 2.5;
 
@@ -281,7 +286,7 @@ public final class EntityVisualsAdapter {
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         double r2 = range * range;
         for (Entity e : level.entitiesForRendering()) {
-            if (e.distanceToSqr(self) > r2) continue;
+            if (outOfRange(e, self, r2)) continue;
             if (e instanceof Interaction hitbox) {
                 if (!isTelosMob(hitbox, level, self)) continue;
             } else if (!(e instanceof Mob mob) || !mob.isAlive() || mob.getHealth() <= 0 || mob.isInvisible()

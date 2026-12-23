@@ -52,6 +52,7 @@ public final class ItemRangeModule extends Module {
 
     private final Kind kind;
     private final ItemRangeModule yieldTo;
+    /** Height above the feet, just over carpets (0.0625). Differs per instance so the two don't flicker where they overlap. */
     private final double lift;
 
     private final ColorSetting color;
@@ -72,12 +73,12 @@ public final class ItemRangeModule extends Module {
     private long lastFrame;
 
     public static ItemRangeModule ability() {
-        return new ItemRangeModule(Kind.ABILITY, "Ability Range", 0xE08A3FC0, 0.04, null);
+        return new ItemRangeModule(Kind.ABILITY, "Ability Range", 0xE08A3FC0, 0.08, null);
     }
 
     /** @param ability the ability range module; the weapon range hides when both would draw the same area */
     public static ItemRangeModule weapon(ItemRangeModule ability) {
-        return new ItemRangeModule(Kind.WEAPON, "Weapon Range", 0xE0FF3B3B, 0.02, ability);
+        return new ItemRangeModule(Kind.WEAPON, "Weapon Range", 0xE0FF3B3B, 0.07, ability);
     }
 
     private ItemRangeModule(Kind kind, String name, int defaultColor, double lift, ItemRangeModule yieldTo) {

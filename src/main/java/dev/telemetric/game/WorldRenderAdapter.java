@@ -215,7 +215,7 @@ public final class WorldRenderAdapter {
     private static boolean depthReady, depthFailed;
     /** When an overlay was last drawn. Without one for a while there is nothing to copy the depth for. */
     private static long lastDrawNs = System.nanoTime() - 3_600_000_000_000L;
-    private static final long DEPTH_COPY_NS = 1_000_000_000L, DEPTH_FREE_NS = 10_000_000_000L;
+    private static final long DEPTH_COPY_NS = 1_000_000_000L;
 
     /**
      * Copies the main depth buffer right before translucent terrain, which gives the depth of opaque blocks and
@@ -225,21 +225,17 @@ public final class WorldRenderAdapter {
      * depth buffer instead.
      * <p>
      * It's a full-screen copy, so it only runs while overlays are being drawn (up to a second after the last one). The
-     * very first frame of an overlay therefore tests against the live buffer. The copy is freed when unused.
+     * very first frame of an overlay therefore tests against the live buffer.
+     * <p>
+     * <b>Never free the copy while the main render target lives.</b> Minecraft caches framebuffers per colour texture by
+     * the depth texture's raw GL id and doesn't drop them when that texture is deleted. A new texture usually gets the
+     * same id, so the cached framebuffer keeps testing against the deleted one: a frozen depth image that hides random
+     * parts of every overlay. Replacing it on a resize is safe, the main target is new then too.
      */
     private static void snapshotDepth() {
         depthReady = false;
         if (depthFailed) return;
-        long idle = System.nanoTime() - lastDrawNs;
-        if (idle > DEPTH_COPY_NS) {
-            if (idle > DEPTH_FREE_NS && opaqueDepth != null) {
-                opaqueDepthView.close();
-                opaqueDepth.close();
-                opaqueDepthView = null;
-                opaqueDepth = null;
-            }
-            return;
-        }
+        if (System.nanoTime() - lastDrawNs > DEPTH_COPY_NS) return;
         try {
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
             GpuTexture src = main.getDepthTexture();
